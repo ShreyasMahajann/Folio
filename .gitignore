@@ -14,3 +14,4 @@ folio-release-secrets.txt
 __pycache__/
 # Personal notes shown on the tablet board. The repo is public.
 tools/board/notes.md
+tools/board/gmail.png

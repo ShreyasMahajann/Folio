@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 import winreg
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -164,12 +165,44 @@ def icon(name):
     elif name == "spotify":
         data = resized(SPOTIFY_LOGO) if SPOTIFY_LOGO else drawn("#1db954", "S", "#000000")
     elif name == "gmail":
-        data = drawn("#ffffff", "M", "#ea4335")
+        logo = gmail_logo()
+        data = on_white(logo) if logo else drawn("#ffffff", "M", "#ea4335")
     elif name == "notes":
         data = drawn("#f4ecd8", "md", "#3b2f2f")
     if data:
         _icons[name] = data
     return data
+
+
+GMAIL_LOGO = os.path.join(HERE, "gmail.png")  # Google's logo, downloaded once, kept out of git
+
+
+def gmail_logo():
+    """Path of the Gmail logo, fetched from Google's static host the first time; None when offline."""
+    if not os.path.isfile(GMAIL_LOGO):
+        try:
+            url = "https://www.gstatic.com/images/branding/product/2x/gmail_2020q4_48dp.png"
+            data = urllib.request.urlopen(url, timeout=5).read()
+        except OSError:
+            return None
+        with open(GMAIL_LOGO, "wb") as f:
+            f.write(data)
+    return GMAIL_LOGO
+
+
+def on_white(path):
+    """A logo with no background of its own, centred on a white disc like the app icon."""
+    if Image is None:
+        return open(path, "rb").read()
+    big = ICON * 4
+    im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse([0, 0, big - 1, big - 1], fill="#ffffff")
+    size = big * 5 // 8
+    logo = Image.open(path).convert("RGBA").resize((size, size), Image.LANCZOS)
+    im.alpha_composite(logo, ((big - size) // 2, (big - size) // 2))
+    out = io.BytesIO()
+    im.resize((ICON, ICON), Image.LANCZOS).save(out, "PNG")
+    return out.getvalue()
 
 
 def resized(path):
