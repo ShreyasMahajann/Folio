@@ -46,7 +46,9 @@ set_time() {
 echo no_deep_sleep > /sys/power/wake_lock
 sync=1
 off=0
-wifi=1
+# Unknown at boot: Wi-Fi turned off with the screen stays off across a restart. Starting at 0 turns
+# it on at the first check with the screen on.
+wifi=0
 while true; do
   sleep $STEP
   echo interactive > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
