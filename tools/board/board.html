@@ -33,6 +33,7 @@
   .tile { display: inline-block; width: 70px; height: 80px; padding-top: 6px; text-align: center; font-size: 12px;
           color: #a89f8c; vertical-align: top; overflow: hidden; text-overflow: ellipsis; border-radius: 8px; }
   .tile.down { background: #2a2521; }
+  .tile.on { background: #5a2420; color: #f4ecd8; }
   .tile img { width: 56px; height: 56px; border-radius: 28px; display: block; margin: 0 auto 3px; background: #2a2521; }
 </style>
 </head>
@@ -106,9 +107,22 @@
     release();
     if (!el) return;
     e.preventDefault();  // no click after this touch
-    if (el.getAttribute("data-post")) post(el.getAttribute("data-post"));
-    else location.href = el.getAttribute("data-href");
+    var path = el.getAttribute("data-post");
+    if (path === "/open/gmail") gmail(!mail);
+    else if (path) {
+      if (mail && path.indexOf("/chrome/") === 0) { path += "?gmail"; gmail(false); }
+      post(path);
+    } else location.href = el.getAttribute("data-href");
   }, false);
+
+  // Gmail works like a Ctrl key: tap it (it stays lit), then tap a profile to open that profile's
+  // Gmail. Tapping Gmail again lets go.
+  var mail = false;
+  function gmail(on) {
+    mail = on;
+    var el = document.querySelector('[data-post="/open/gmail"]');
+    if (el) el.className = on ? "tile on" : "tile";
+  }
 
   function escape(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
 
@@ -129,6 +143,7 @@
                    "/chrome/" + encodeURIComponent(s.profiles[j].dir), s.v, width);
     }
     put("bar", html);
+    gmail(false);  // the tiles were drawn again, without the lit state
   }
 
   function show(s) {

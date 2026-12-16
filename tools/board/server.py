@@ -37,6 +37,9 @@ CHROME_DATA = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\U
 # "title" a word in the window title to look for when the program reuses a window it already has.
 TILES = [
     {"id": "spotify", "name": "Spotify", "open": "spotify:", "title": "Spotify"},
+    # Gmail opens nothing by itself: the page holds it like a Ctrl key, and the next profile tapped
+    # opens Gmail in that Chrome profile.
+    {"id": "gmail", "name": "Gmail"},
     {"id": "notes", "name": "Notes", "run": [VSCODE, NOTES], "title": "notes.md"},
 ]
 
@@ -160,6 +163,8 @@ def icon(name):
         data = resized(path) if os.path.isfile(path) else drawn("#5a4f44", name[8:9])
     elif name == "spotify":
         data = resized(SPOTIFY_LOGO) if SPOTIFY_LOGO else drawn("#1db954", "S", "#000000")
+    elif name == "gmail":
+        data = drawn("#ffffff", "M", "#ea4335")
     elif name == "notes":
         data = drawn("#f4ecd8", "md", "#3b2f2f")
     if data:
@@ -253,20 +258,22 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_error(404)
 
     def do_POST(self):
-        path = urllib.parse.unquote(self.path)
+        url = urllib.parse.urlparse(self.path)
+        path = urllib.parse.unquote(url.path)
         name = path.strip("/").split("/")[-1]
         if path.startswith("/chrome/"):
             profile = next((p for p in chrome_profiles() if p["dir"] == name), None)
             if profile is None:
                 return self.send_error(404)
-            launch(lambda: subprocess.Popen([CHROME, "--profile-directory=" + name]), profile["name"])
+            extra = ["https://mail.google.com/"] if url.query == "gmail" else []
+            launch(lambda: subprocess.Popen([CHROME, "--profile-directory=" + name] + extra), profile["name"])
         elif path.startswith("/open/"):
             tile = next((t for t in TILES if t["id"] == name), None)
             if tile is None:
                 return self.send_error(404)
             if tile.get("run"):
                 launch(lambda: subprocess.Popen(tile["run"]), tile.get("title"))
-            else:
+            elif tile.get("open"):
                 launch(lambda: os.startfile(tile["open"]), tile.get("title"))
         else:
             return self.send_error(404)
