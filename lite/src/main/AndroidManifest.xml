@@ -22,8 +22,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Its own task: with the default one, the Folio icon brought back an open Board in place of
+             the library. -->
         <activity
             android:name=".BoardActivity"
+            android:taskAffinity="com.shreyas.pdfreader.lite.board"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
             android:icon="@drawable/ic_board"
