@@ -37,7 +37,6 @@ CHROME_DATA = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\U
 # "title" a word in the window title to look for when the program reuses a window it already has.
 TILES = [
     {"id": "spotify", "name": "Spotify", "open": "spotify:", "title": "Spotify"},
-    {"id": "projects", "name": "Projects", "open": r"D:\Personal projects", "title": "Personal projects"},
     {"id": "notes", "name": "Notes", "run": [VSCODE, NOTES], "title": "notes.md"},
 ]
 
@@ -161,8 +160,6 @@ def icon(name):
         data = resized(path) if os.path.isfile(path) else drawn("#5a4f44", name[8:9])
     elif name == "spotify":
         data = resized(SPOTIFY_LOGO) if SPOTIFY_LOGO else drawn("#1db954", "S", "#000000")
-    elif name == "projects":
-        data = drawn("#e8b84a", "D:", "#3b2f2f")
     elif name == "notes":
         data = drawn("#f4ecd8", "md", "#3b2f2f")
     if data:

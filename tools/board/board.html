@@ -11,47 +11,43 @@
   body { margin: 0; background: #000; color: #f4ecd8; font-family: sans-serif; overflow: hidden; }
   /* No blue tap flash from the WebView; tiles show their own press colour instead. */
   * { -webkit-tap-highlight-color: rgba(0, 0, 0, 0); -webkit-touch-callout: none; -webkit-user-select: none; }
-  #top { position: absolute; top: 0; left: 0; right: 0; bottom: 92px; }
-  #left { position: absolute; top: 0; bottom: 0; left: 0; width: 42%; text-align: center; }
-  #clock { font-size: 92px; line-height: 1; margin-top: 56px; }
-  #date { font-size: 18px; color: #a89f8c; margin-top: 8px; }
-  #off { font-size: 15px; color: #b05030; margin-top: 26px; }
-  #card { position: absolute; top: 14px; bottom: 10px; left: 42%; right: 14px; background: #15130f;
+  /* One layout for both orientations (the tablet stays in portrait, 480x800): Spotify and Notes
+     beside the clock, the notes card right under the date, every Chrome profile in one bottom row. */
+  #head { position: relative; height: 118px; text-align: center; }
+  #clock { font-size: 72px; line-height: 1; padding-top: 16px; }
+  #date { font-size: 18px; color: #a89f8c; margin-top: 6px; }
+  #off { font-size: 15px; color: #b05030; }
+  #tl, #tr { position: absolute; top: 14px; }
+  #tl { left: 6px; }
+  #tr { right: 6px; }
+  #card { position: absolute; top: 124px; bottom: 96px; left: 12px; right: 12px; background: #15130f;
           border: 1px solid #2a2521; border-radius: 10px; overflow: auto; }
   #card h2 { font-size: 13px; font-weight: normal; letter-spacing: 2px; color: #6f675c; margin: 0;
              padding: 10px 16px 6px; }
   #notes { padding: 0 16px 12px; font-size: 17px; line-height: 1.35; white-space: pre-wrap; }
   #books { padding: 0 16px 12px; font-size: 15px; }
   #books a { color: #8fc1e3; text-decoration: none; display: block; padding: 3px 0; }
-  #bar { position: absolute; bottom: 0; left: 0; right: 0; height: 84px; padding: 0 2px;
-         background: #11100e; border-top: 1px solid #2a2521; white-space: nowrap; overflow-x: auto; }
-  /* Each tile is a 72x84 touch target with no gap to its neighbours; the whole block is tappable. */
-  .tile { display: inline-block; width: 70px; height: 78px; padding-top: 6px; text-align: center; font-size: 12px;
-          color: #a89f8c; vertical-align: top; overflow: hidden; border-radius: 8px; }
+  #bar { position: absolute; bottom: 0; left: 0; right: 0; height: 88px; background: #11100e;
+         border-top: 1px solid #2a2521; white-space: nowrap; overflow: hidden; }
+  /* A tile is its whole block, so the touch target is as big as it can be. Bar tiles share the width. */
+  .tile { display: inline-block; width: 70px; height: 80px; padding-top: 6px; text-align: center; font-size: 12px;
+          color: #a89f8c; vertical-align: top; overflow: hidden; text-overflow: ellipsis; border-radius: 8px; }
   .tile.down { background: #2a2521; }
   .tile img { width: 56px; height: 56px; border-radius: 28px; display: block; margin: 0 auto 3px; background: #2a2521; }
-  .sep { display: inline-block; width: 1px; height: 64px; margin: 10px 4px 0; background: #3a332d; vertical-align: top; }
-  /* Portrait (480 wide): clock on top, the notes card under it, the bar scrolls sideways. */
-  @media (orientation: portrait) {
-    #left { position: static; width: 100%; height: auto; }
-    #clock { font-size: 72px; margin-top: 18px; }
-    #off { margin-top: 10px; }
-    #card { top: 190px; left: 12px; right: 12px; }
-  }
 </style>
 </head>
 <body>
-<div id="top">
-  <div id="left">
-    <div id="clock">--:--</div>
-    <div id="date"></div>
-    <div id="off"></div>
-  </div>
-  <div id="card">
-    <h2>NOTES</h2>
-    <div id="notes"></div>
-    <div id="books"></div>
-  </div>
+<div id="head">
+  <div id="tl"></div>
+  <div id="tr"></div>
+  <div id="clock">--:--</div>
+  <div id="date"></div>
+  <div id="off"></div>
+</div>
+<div id="card">
+  <h2>NOTES</h2>
+  <div id="notes"></div>
+  <div id="books"></div>
 </div>
 <div id="bar"></div>
 <script>
@@ -116,18 +112,21 @@
 
   function escape(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
 
-  function tile(iconName, label, path, version) {
-    return '<div class="tile" data-post="' + escape(path) + '"><img src="/icon/' + encodeURIComponent(iconName) +
-           '?v=' + version + '">' + escape(label) + "</div>";
+  function tile(iconName, label, path, version, width) {
+    return '<div class="tile" style="width:' + width + '" data-post="' + escape(path) + '"><img src="/icon/' +
+           encodeURIComponent(iconName) + '?v=' + version + '">' + escape(label) + "</div>";
   }
 
+  // First tile left of the clock, the others right of it; the profiles split the bottom row evenly.
   function bar(s) {
-    var html = "";
-    for (var i = 0; i < s.tiles.length; i++) html += tile(s.tiles[i].id, s.tiles[i].name, "/open/" + s.tiles[i].id, s.v);
-    html += '<span class="sep"></span>';
+    var right = "";
+    for (var i = 1; i < s.tiles.length; i++) right += tile(s.tiles[i].id, s.tiles[i].name, "/open/" + s.tiles[i].id, s.v, "70px");
+    put("tl", s.tiles.length ? tile(s.tiles[0].id, s.tiles[0].name, "/open/" + s.tiles[0].id, s.v, "70px") : "");
+    put("tr", right);
+    var html = "", width = (Math.floor(1000 / Math.max(s.profiles.length, 1)) / 10) + "%";
     for (var j = 0; j < s.profiles.length; j++) {
       html += tile("profile:" + s.profiles[j].dir, s.profiles[j].name,
-                   "/chrome/" + encodeURIComponent(s.profiles[j].dir), s.v);
+                   "/chrome/" + encodeURIComponent(s.profiles[j].dir), s.v, width);
     }
     put("bar", html);
   }
@@ -143,7 +142,7 @@
     put("books", books ? "<h2>BOOKS ON THE LAPTOP</h2>" + books : "");
   }
 
-  var sig = "";
+  var sig = "", started = 0;
   function refresh() {
     var x = new XMLHttpRequest();
     x.open("GET", "/api/state?since=" + sig, true);
@@ -151,6 +150,8 @@
       if (x.readyState !== 4) return;
       if (x.status !== 200) { put("off", "laptop not reachable"); setTimeout(refresh, 5000); return; }
       var s = JSON.parse(x.responseText);
+      if (started && s.v !== started) { location.reload(); return; }  // server restarted: new page or layout
+      started = s.v;
       var before = offset;
       offset = s.now - new Date().getTime();
       if (Math.abs(offset - before) > 1000) clock();
