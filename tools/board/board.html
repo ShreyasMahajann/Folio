@@ -20,13 +20,39 @@
   #tl, #tr { position: absolute; top: 14px; }
   #tl { left: 6px; }
   #tr { right: 6px; }
-  #card { position: absolute; top: 124px; bottom: 96px; left: 12px; right: 12px; background: #15130f;
+  #card { position: absolute; top: 124px; bottom: 176px; left: 12px; right: 12px; background: #15130f;
           border: 1px solid #2a2521; border-radius: 10px; overflow: auto; }
   #card h2 { font-size: 13px; font-weight: normal; letter-spacing: 2px; color: #6f675c; margin: 0;
              padding: 10px 16px 6px; }
   #notes { padding: 0 16px 12px; font-size: 17px; line-height: 1.35; white-space: pre-wrap; }
   #books { padding: 0 16px 12px; font-size: 15px; }
   #books a { color: #8fc1e3; text-decoration: none; display: block; padding: 3px 0; }
+  /* Spotify panel under the notes. Closed (Spotify not running on the laptop): a slim bar that
+     starts it. Open: half the space, with the turning logo, the song, the buttons and the volume. */
+  #sp { position: absolute; left: 12px; right: 12px; bottom: 96px; height: 72px; background: #15130f;
+        border: 1px solid #2a2521; border-radius: 10px; overflow: hidden; }
+  #disc { position: absolute; left: 12px; top: 11px; width: 48px; height: 48px; border-radius: 48px; }
+  #disc.down { opacity: .6; }
+  #song { position: absolute; left: 74px; right: 16px; top: 24px; font-size: 17px; color: #a89f8c;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist, #ctl, #vol { display: none; }
+  .open #card { bottom: 394px; }
+  .open #sp { height: 290px; }
+  .open #disc { left: 18px; top: 18px; width: 96px; height: 96px; }
+  .playing #disc { -webkit-animation: spin 8s linear infinite; }
+  @-webkit-keyframes spin { from { -webkit-transform: rotate(0deg); } to { -webkit-transform: rotate(360deg); } }
+  .open #song { left: 132px; top: 38px; font-size: 20px; color: #f4ecd8; }
+  .open #artist { display: block; position: absolute; left: 132px; right: 16px; top: 68px; font-size: 15px;
+                  color: #a89f8c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .open #ctl { display: block; position: absolute; left: 0; right: 0; top: 130px; text-align: center; }
+  .btn { display: inline-block; width: 104px; height: 64px; border-radius: 10px; }
+  .btn img { width: 44px; height: 44px; margin-top: 10px; }
+  .btn.down { background: #2a2521; }
+  /* The volume track sits in a tall touch area; the knob is the end of the fill. */
+  .open #vol { display: block; position: absolute; left: 20px; right: 20px; top: 214px; height: 60px; }
+  #track { position: absolute; left: 0; right: 0; top: 27px; height: 6px; border-radius: 3px; background: #3a332d; }
+  #fill { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; border-radius: 3px; background: #1db954; }
+  #knob { position: absolute; right: -11px; top: -8px; width: 22px; height: 22px; border-radius: 11px; background: #f4ecd8; }
   #bar { position: absolute; bottom: 0; left: 0; right: 0; height: 88px; background: #11100e;
          border-top: 1px solid #2a2521; white-space: nowrap; overflow: hidden; }
   /* A tile is its whole block, so the touch target is as big as it can be. Bar tiles share the width. */
@@ -49,6 +75,15 @@
   <h2>NOTES</h2>
   <div id="notes"></div>
   <div id="books"></div>
+</div>
+<div id="sp">
+  <img id="disc" data-post="/open/spotify" src="/icon/spotify-big">
+  <div id="song">Spotify</div>
+  <div id="artist"></div>
+  <div id="ctl"><div class="btn" data-post="/spotify/prev"><img src="/icon/ctl-prev"></div><div
+    class="btn" data-post="/spotify/playpause"><img id="pp" src="/icon/ctl-play"></div><div
+    class="btn" data-post="/spotify/next"><img src="/icon/ctl-next"></div></div>
+  <div id="vol"><div id="track"><div id="fill"><div id="knob"></div></div></div></div>
 </div>
 <div id="bar"></div>
 <script>
@@ -109,6 +144,7 @@
     e.preventDefault();  // no click after this touch
     var path = el.getAttribute("data-post");
     if (path === "/open/gmail") gmail(!mail);
+    else if (path === "/spotify/playpause") { playing(!isPlaying); post(path); }  // the laptop confirms by long poll
     else if (path) {
       if (mail && path.indexOf("/chrome/") === 0) { path += "?gmail"; gmail(false); }
       post(path);
@@ -146,10 +182,50 @@
     gmail(false);  // the tiles were drawn again, without the lit state
   }
 
+  // Spotify panel. The body class carries the state, so one write switches the whole layout.
+  var isPlaying = false;
+  function playing(on) {
+    isPlaying = on;
+    var cls = spOpen ? (on ? "open playing" : "open") : "";
+    if (document.body.className !== cls) document.body.className = cls;
+    var src = "/icon/ctl-" + (on ? "pause" : "play");
+    var pp = document.getElementById("pp");
+    if (pp.getAttribute("src") !== src) pp.setAttribute("src", src);
+  }
+  var spOpen = false;
+  function spotify(sp, vol) {
+    spOpen = !!sp;
+    playing(spOpen && sp.playing);
+    put("song", !sp ? "Spotify" : escape(sp.song || (sp.playing ? "Playing" : "Paused")));
+    put("artist", sp ? escape(sp.artist) : "");
+    if (vol !== null && !dragging) showVolume(vol);
+  }
+
+  // Volume slider: the finger sets the level, sent at most every 200 ms and once more on lift.
+  var dragging = false, lastSent = 0, level = -1;
+  function showVolume(v) { document.getElementById("fill").style.width = v + "%"; }
+  function slide(e) {
+    var r = document.getElementById("track").getBoundingClientRect();
+    var v = Math.round(Math.max(0, Math.min(1, (e.touches[0].pageX - r.left) / r.width)) * 100);
+    e.preventDefault();  // keeps the touchmove events coming on the old WebView
+    if (v === level) return;
+    level = v;
+    showVolume(v);
+    var now = new Date().getTime();
+    if (now - lastSent > 200) { lastSent = now; post("/volume/" + v); }
+  }
+  var vol = document.getElementById("vol");
+  vol.addEventListener("touchstart", function (e) { dragging = true; level = -1; slide(e); }, false);
+  vol.addEventListener("touchmove", slide, false);
+  vol.addEventListener("touchend", function () { dragging = false; if (level >= 0) post("/volume/" + level); }, false);
+
+  var drawnBar = "";
   function show(s) {
     put("off", "");
     put("notes", escape(s.notes));
-    bar(s);
+    spotify(s.spotify, s.volume);
+    var tiles = JSON.stringify([s.tiles, s.profiles, s.v]);
+    if (tiles !== drawnBar) { drawnBar = tiles; bar(s); }  // not on every song or volume change
     var books = "";
     for (var i = 0; i < s.books.length; i++) {
       books += '<a data-href="/books/' + encodeURIComponent(s.books[i]) + '">' + escape(s.books[i]) + "</a>";
