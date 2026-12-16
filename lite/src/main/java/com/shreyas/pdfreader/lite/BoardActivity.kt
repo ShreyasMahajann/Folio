@@ -34,6 +34,10 @@ class BoardActivity : Activity() {
         web.systemUiVisibility = View.SYSTEM_UI_FLAG_LOW_PROFILE
         @Suppress("SetJavaScriptEnabled")
         web.settings.javaScriptEnabled = true
+        // No zoom: the page is made for the screen, and without double-tap zoom taps are not held back.
+        web.settings.setSupportZoom(false)
+        @Suppress("DEPRECATION")
+        web.settings.setRenderPriority(android.webkit.WebSettings.RenderPriority.HIGH)
         web.webViewClient = object : WebViewClient() {
             @Deprecated("Deprecated in Java")
             override fun onReceivedError(view: WebView, code: Int, description: String, url: String) {
@@ -85,7 +89,16 @@ class BoardActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        web.onResume()
+        web.resumeTimers()
         if (failed) load()
+    }
+
+    // While a book is open the board page gets no CPU: no timers, no long poll.
+    override fun onPause() {
+        web.onPause()
+        web.pauseTimers()
+        super.onPause()
     }
 
     override fun onDestroy() {

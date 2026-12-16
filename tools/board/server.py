@@ -1,11 +1,11 @@
-"""Serves the tablet board: clock, notes, laptop stats, launch tiles, Chrome profiles and a list of PDFs.
+"""Serves the tablet board: clock, notes, launch tiles, Chrome profiles and a list of PDFs.
 
 Standard library only; Pillow is used for sharp icons when it is installed. Start with:
     python tools/board/server.py
 The tablet opens http://<this laptop>:8765/ in the Board screen of Folio Lite.
 """
 import ctypes
-import ctypes.wintypes
+import hashlib
 import io
 import json
 import os
@@ -104,32 +104,6 @@ def launch(action, title=None):
 
 # --- laptop state ---------------------------------------------------------------------------------
 
-class MEMORYSTATUSEX(ctypes.Structure):
-    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + \
-               [(n, ctypes.c_ulonglong) for n in ("total", "avail", "tp", "ap", "tv", "av", "ave")]
-
-
-class SYSTEM_POWER_STATUS(ctypes.Structure):
-    _fields_ = [("ac", ctypes.c_byte), ("flag", ctypes.c_byte), ("percent", ctypes.c_byte),
-                ("reserved", ctypes.c_byte), ("secs", ctypes.c_ulong), ("full", ctypes.c_ulong)]
-
-
-_last_times = None
-
-
-def cpu_percent():
-    """CPU use since the previous call, from the kernel's idle/kernel/user counters."""
-    global _last_times
-    idle, kern, usr = (ctypes.wintypes.FILETIME() for _ in range(3))
-    kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(usr))
-    as_int = lambda t: (t.dwHighDateTime << 32) | t.dwLowDateTime
-    now = (as_int(idle), as_int(kern) + as_int(usr))
-    last, _last_times = _last_times, now
-    if not last or now[1] == last[1]:
-        return 0
-    return round(100 * (1 - (now[0] - last[0]) / (now[1] - last[1])))
-
-
 _profiles = (0, [])
 
 
@@ -226,26 +200,32 @@ def drawn(colour, text, text_colour="#ffffff"):
 # --- HTTP -----------------------------------------------------------------------------------------
 
 def state():
-    mem = MEMORYSTATUSEX(dwLength=ctypes.sizeof(MEMORYSTATUSEX))
-    kernel32.GlobalMemoryStatusEx(ctypes.byref(mem))
-    power = SYSTEM_POWER_STATUS()
-    kernel32.GetSystemPowerStatus(ctypes.byref(power))
+    """What the board shows. No laptop stats: they cost space on the tablet and work on both sides."""
     try:
         notes = open(NOTES, encoding="utf-8").read()
     except OSError:
         notes = "Write notes in tools/board/notes.md"
     books = sorted(f for f in os.listdir(BOOKS) if f.lower().endswith(".pdf")) if os.path.isdir(BOOKS) else []
     return {
-        "cpu": cpu_percent(),
-        "mem": mem.dwMemoryLoad,
-        "battery": power.percent if power.percent != 255 else None,
-        "charging": power.ac == 1,
         "notes": notes,
         "books": books,
         "tiles": [{"id": t["id"], "name": t["name"]} for t in TILES],
         "profiles": chrome_profiles(),
         "v": STARTED,  # icon URLs carry this, so a new server run beats the tablet's image cache
     }
+
+
+def changed_state(since, wait=50):
+    """Long poll: holds the request until the state differs from `since` (a signature the page got
+    last time) or `wait` seconds pass. The tablet then sleeps between changes instead of polling."""
+    for _ in range(wait):
+        s = state()
+        s["sig"] = hashlib.md5(json.dumps(s, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+        if s["sig"] != since:
+            break
+        time.sleep(1)
+    s["now"] = int(time.time() * 1000)  # the page shows the laptop's time, whatever the tablet's clock says
+    return s
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -255,10 +235,15 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.unquote(self.path.split("?")[0])
         if path == "/":
-            self.path = "/board.html"
-            return super().do_GET()
+            # Sent uncached, so a change to board.html shows on the tablet at the next load.
+            return self.send_bytes(open(os.path.join(HERE, "board.html"), "rb").read(), "text/html; charset=utf-8")
         if path == "/api/state":
-            return self.send_json(state())
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            return self.send_json(changed_state(query.get("since", [""])[0]))
+        if path == "/time":
+            # For the tablet's boot script, in the form of toolbox `date -s`. Local time: the
+            # tablet's toolbox ignores -u, and both machines are set to the same time zone.
+            return self.send_bytes(time.strftime("%Y%m%d.%H%M%S\n").encode(), "text/plain")
         if path.startswith("/icon/"):
             data = icon(path[len("/icon/"):])
             return self.send_bytes(data, "image/png") if data else self.send_error(404)
@@ -297,7 +282,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store" if kind == "application/json" else "max-age=3600")
+        self.send_header("Cache-Control", "no-store" if kind != "image/png" else "max-age=3600")
         self.end_headers()
         self.wfile.write(body)
 
@@ -319,11 +304,12 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    cpu_percent()
     if "--check" in sys.argv:
-        # Self-check: the stats, the notes file, every icon and the window list come out without error.
-        s = state()
-        assert 0 <= s["cpu"] <= 100 and 0 <= s["mem"] <= 100 and s["notes"], s
+        # Self-check: the state, the long poll, every icon and the window list come out without error.
+        s = changed_state("", wait=1)
+        assert s["notes"] and s["sig"] and abs(s["now"] / 1000 - time.time()) < 5, s
+        t = time.time()
+        assert changed_state(s["sig"], wait=2)["sig"] == s["sig"] and time.time() - t >= 2, "long poll did not wait"
         for t in TILES:
             assert icon(t["id"]), t
         for p in s["profiles"]:
