@@ -131,6 +131,9 @@
     if (!pressed) return;
     startX = e.touches[0].pageX; startY = e.touches[0].pageY;
     pressed.className += " down";
+    // Buttons never scroll. Claiming the touch stops the old WebView from taking it over as a
+    // scroll at the first jitter of a finger (touchcancel: the tap was lost and had to be repeated).
+    if (pressed.getAttribute("data-post")) e.preventDefault();
   }, false);
   document.addEventListener("touchmove", function (e) {
     var t = e.touches[0];
@@ -140,15 +143,17 @@
   document.addEventListener("touchend", function (e) {
     var el = pressed;
     release();
+    var path = el ? el.getAttribute("data-post") : null;
+    if (el) e.preventDefault();  // no click after this touch
+    if (path === "/open/gmail") { gmail(!mail); return; }
+    if (mail) {
+      gmail(false);  // the next tap after Gmail lets go of it, wherever it lands
+      if (path && path.indexOf("/chrome/") === 0) { post(path + "?gmail"); return; }
+    }
     if (!el) return;
-    e.preventDefault();  // no click after this touch
-    var path = el.getAttribute("data-post");
-    if (path === "/open/gmail") gmail(!mail);
-    else if (path === "/spotify/playpause") { playing(!isPlaying); post(path); }  // the laptop confirms by long poll
-    else if (path) {
-      if (mail && path.indexOf("/chrome/") === 0) { path += "?gmail"; gmail(false); }
-      post(path);
-    } else location.href = el.getAttribute("data-href");
+    if (path === "/spotify/playpause") { playing(!isPlaying); post(path); }  // the laptop confirms by long poll
+    else if (path) post(path);
+    else location.href = el.getAttribute("data-href");
   }, false);
 
   // Gmail works like a Ctrl key: tap it (it stays lit), then tap a profile to open that profile's

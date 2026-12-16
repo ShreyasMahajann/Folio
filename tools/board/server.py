@@ -444,7 +444,9 @@ class Handler(SimpleHTTPRequestHandler):
             profile = next((p for p in chrome_profiles() if p["dir"] == name), None)
             if profile is None:
                 return self.send_error(404)
-            extra = ["https://mail.google.com/"] if url.query == "gmail" else []
+            # A new window: with a URL, Chrome would add a tab to the profile's open window and leave
+            # it behind other windows, where nothing here can find it to bring it forward.
+            extra = ["--new-window", "https://mail.google.com/"] if url.query == "gmail" else []
             launch(lambda: subprocess.Popen([CHROME, "--profile-directory=" + name] + extra), profile["name"])
         elif path.startswith("/spotify/") and name in APPCOMMANDS:
             if not spotify_command(name):
