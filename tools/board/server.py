@@ -1,0 +1,336 @@
+"""Serves the tablet board: clock, notes, laptop stats, launch tiles, Chrome profiles and a list of PDFs.
+
+Standard library only; Pillow is used for sharp icons when it is installed. Start with:
+    python tools/board/server.py
+The tablet opens http://<this laptop>:8765/ in the Board screen of Folio Lite.
+"""
+import ctypes
+import ctypes.wintypes
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import winreg
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:  # icons are then served as they are
+    Image = None
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+NOTES = os.path.join(HERE, "notes.md")
+BOOKS = os.environ.get("BOARD_BOOKS", r"D:\Books")
+PORT = int(os.environ.get("BOARD_PORT", "8765"))
+STARTED = int(time.time())
+ICON = 56  # pixels, drawn 1:1 on the tablet (board.html shows them at 56 CSS px)
+FONT = r"C:\Windows\Fonts\arialbd.ttf"
+VSCODE = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Programs\Microsoft VS Code\Code.exe")
+CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+CHROME_DATA = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\User Data")
+
+# Tiles in the bottom bar. "open" is a file or URI the laptop starts, "run" a command line,
+# "title" a word in the window title to look for when the program reuses a window it already has.
+TILES = [
+    {"id": "spotify", "name": "Spotify", "open": "spotify:", "title": "Spotify"},
+    {"id": "projects", "name": "Projects", "open": r"D:\Personal projects", "title": "Personal projects"},
+    {"id": "notes", "name": "Notes", "run": [VSCODE, NOTES], "title": "notes.md"},
+]
+
+user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
+
+
+# --- bringing a window to the front -------------------------------------------------------------
+
+def to_front(hwnd):
+    """Puts hwnd in front. A background process may not take the foreground, so this borrows the
+    input queue of the current foreground thread; if that fails, minimising and restoring the
+    window does it. No key is pressed, so no app menu opens."""
+    user32.ShowWindow(hwnd, 9)  # SW_RESTORE, in case it is minimised
+    fg_thread = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
+    me = kernel32.GetCurrentThreadId()
+    user32.AttachThreadInput(me, fg_thread, True)
+    user32.BringWindowToTop(hwnd)
+    user32.SetForegroundWindow(hwnd)
+    user32.AttachThreadInput(me, fg_thread, False)
+    if user32.GetForegroundWindow() != hwnd:
+        user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+        user32.ShowWindow(hwnd, 9)
+
+
+ENUM = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+
+def windows():
+    """Visible top-level windows with a title: {hwnd: title}."""
+    found = {}
+
+    def each(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            n = user32.GetWindowTextLengthW(hwnd)
+            if n:
+                buf = ctypes.create_unicode_buffer(n + 1)
+                user32.GetWindowTextW(hwnd, buf, n + 1)
+                found[hwnd] = buf.value
+        return True
+
+    user32.EnumWindows(ENUM(each), 0)
+    return found
+
+
+def bring_front(before, title):
+    """Waits for a new window (or one whose title has `title`) and puts it in front. Runs in a thread."""
+    for _ in range(40):
+        time.sleep(0.25)
+        now = windows()
+        new = [h for h in now if h not in before]
+        named = [h for h, t in now.items() if title and title.lower() in t.lower()]
+        for hwnd in new + named:
+            to_front(hwnd)
+            return
+    # Nothing new appeared: the program probably focused a window it already had.
+
+
+def launch(action, title=None):
+    before = windows()
+    action()
+    threading.Thread(target=bring_front, args=(before, title), daemon=True).start()
+
+
+# --- laptop state ---------------------------------------------------------------------------------
+
+class MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + \
+               [(n, ctypes.c_ulonglong) for n in ("total", "avail", "tp", "ap", "tv", "av", "ave")]
+
+
+class SYSTEM_POWER_STATUS(ctypes.Structure):
+    _fields_ = [("ac", ctypes.c_byte), ("flag", ctypes.c_byte), ("percent", ctypes.c_byte),
+                ("reserved", ctypes.c_byte), ("secs", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+
+
+_last_times = None
+
+
+def cpu_percent():
+    """CPU use since the previous call, from the kernel's idle/kernel/user counters."""
+    global _last_times
+    idle, kern, usr = (ctypes.wintypes.FILETIME() for _ in range(3))
+    kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(usr))
+    as_int = lambda t: (t.dwHighDateTime << 32) | t.dwLowDateTime
+    now = (as_int(idle), as_int(kern) + as_int(usr))
+    last, _last_times = _last_times, now
+    if not last or now[1] == last[1]:
+        return 0
+    return round(100 * (1 - (now[0] - last[0]) / (now[1] - last[1])))
+
+
+_profiles = (0, [])
+
+
+def chrome_profiles():
+    """Chrome's profiles from its Local State file: [{dir, name}], read at most once a minute."""
+    global _profiles
+    if time.time() - _profiles[0] < 60:
+        return _profiles[1]
+    found = []
+    try:
+        cache = json.load(open(os.path.join(CHROME_DATA, "Local State"), encoding="utf-8"))["profile"]["info_cache"]
+        for d, p in cache.items():
+            found.append({"dir": d, "name": p.get("name") or d})
+    except (OSError, KeyError, ValueError):
+        pass
+    found.sort(key=lambda p: p["name"].lower())
+    _profiles = (time.time(), found)
+    return found
+
+
+def spotify_logo():
+    """The logo file of the installed Spotify app, found through the package registry. Nothing is copied."""
+    root = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, root) as packages:
+            for i in range(winreg.QueryInfoKey(packages)[0]):
+                name = winreg.EnumKey(packages, i)
+                if not name.startswith("SpotifyAB.SpotifyMusic_"):
+                    continue
+                with winreg.OpenKey(packages, name) as key:
+                    folder = winreg.QueryValueEx(key, "PackageRootFolder")[0]
+                path = os.path.join(folder, "Assets", "Square44x44Logo.targetsize-256_altform-unplated.png")
+                if os.path.isfile(path):
+                    return path
+    except OSError:
+        pass
+    return None
+
+
+SPOTIFY_LOGO = spotify_logo()
+
+
+# --- icons ----------------------------------------------------------------------------------------
+
+_icons = {}
+
+
+def icon(name):
+    """PNG bytes for a tile or a Chrome profile, ICON pixels square, made once and kept."""
+    if name in _icons:
+        return _icons[name]
+    data = None
+    if name.startswith("profile:"):
+        path = os.path.join(CHROME_DATA, name[8:], "Google Profile Picture.png")
+        data = resized(path) if os.path.isfile(path) else drawn("#5a4f44", name[8:9])
+    elif name == "spotify":
+        data = resized(SPOTIFY_LOGO) if SPOTIFY_LOGO else drawn("#1db954", "S", "#000000")
+    elif name == "projects":
+        data = drawn("#e8b84a", "D:", "#3b2f2f")
+    elif name == "notes":
+        data = drawn("#f4ecd8", "md", "#3b2f2f")
+    if data:
+        _icons[name] = data
+    return data
+
+
+def resized(path):
+    if Image is None:
+        return open(path, "rb").read()
+    out = io.BytesIO()
+    Image.open(path).convert("RGBA").resize((ICON, ICON), Image.LANCZOS).save(out, "PNG")
+    return out.getvalue()
+
+
+def drawn(colour, text, text_colour="#ffffff"):
+    """A round tile with one or two letters, drawn at 4x and shrunk so the edges are smooth."""
+    if Image is None:
+        return None
+    big = ICON * 4
+    im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([0, 0, big - 1, big - 1], fill=colour)
+    try:
+        font = ImageFont.truetype(FONT, big // 2)
+    except OSError:
+        font = ImageFont.load_default()
+    left, top, right, bottom = d.textbbox((0, 0), text, font=font)
+    d.text(((big - right - left) / 2, (big - bottom - top) / 2), text, font=font, fill=text_colour)
+    out = io.BytesIO()
+    im.resize((ICON, ICON), Image.LANCZOS).save(out, "PNG")
+    return out.getvalue()
+
+
+# --- HTTP -----------------------------------------------------------------------------------------
+
+def state():
+    mem = MEMORYSTATUSEX(dwLength=ctypes.sizeof(MEMORYSTATUSEX))
+    kernel32.GlobalMemoryStatusEx(ctypes.byref(mem))
+    power = SYSTEM_POWER_STATUS()
+    kernel32.GetSystemPowerStatus(ctypes.byref(power))
+    try:
+        notes = open(NOTES, encoding="utf-8").read()
+    except OSError:
+        notes = "Write notes in tools/board/notes.md"
+    books = sorted(f for f in os.listdir(BOOKS) if f.lower().endswith(".pdf")) if os.path.isdir(BOOKS) else []
+    return {
+        "cpu": cpu_percent(),
+        "mem": mem.dwMemoryLoad,
+        "battery": power.percent if power.percent != 255 else None,
+        "charging": power.ac == 1,
+        "notes": notes,
+        "books": books,
+        "tiles": [{"id": t["id"], "name": t["name"]} for t in TILES],
+        "profiles": chrome_profiles(),
+        "v": STARTED,  # icon URLs carry this, so a new server run beats the tablet's image cache
+    }
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=HERE, **kwargs)
+
+    def do_GET(self):
+        path = urllib.parse.unquote(self.path.split("?")[0])
+        if path == "/":
+            self.path = "/board.html"
+            return super().do_GET()
+        if path == "/api/state":
+            return self.send_json(state())
+        if path.startswith("/icon/"):
+            data = icon(path[len("/icon/"):])
+            return self.send_bytes(data, "image/png") if data else self.send_error(404)
+        if path.startswith("/books/"):
+            name = os.path.basename(path[len("/books/"):])
+            full = os.path.join(BOOKS, name)
+            if name and os.path.isfile(full):
+                return self.send_file(full)
+            return self.send_error(404)
+        return self.send_error(404)
+
+    def do_POST(self):
+        path = urllib.parse.unquote(self.path)
+        name = path.strip("/").split("/")[-1]
+        if path.startswith("/chrome/"):
+            profile = next((p for p in chrome_profiles() if p["dir"] == name), None)
+            if profile is None:
+                return self.send_error(404)
+            launch(lambda: subprocess.Popen([CHROME, "--profile-directory=" + name]), profile["name"])
+        elif path.startswith("/open/"):
+            tile = next((t for t in TILES if t["id"] == name), None)
+            if tile is None:
+                return self.send_error(404)
+            if tile.get("run"):
+                launch(lambda: subprocess.Popen(tile["run"]), tile.get("title"))
+            else:
+                launch(lambda: os.startfile(tile["open"]), tile.get("title"))
+        else:
+            return self.send_error(404)
+        self.send_json({"ok": name})
+
+    def send_json(self, data):
+        self.send_bytes(json.dumps(data).encode("utf-8"), "application/json")
+
+    def send_bytes(self, body, kind):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store" if kind == "application/json" else "max-age=3600")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_file(self, full):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header("Content-Length", str(os.path.getsize(full)))
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % os.path.basename(full))
+        self.end_headers()
+        with open(full, "rb") as f:
+            while chunk := f.read(65536):
+                self.wfile.write(chunk)
+
+    def log_message(self, fmt, *args):
+        if sys.stdout is None:  # started with pythonw.exe: no console
+            return
+        sys.stdout.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+        sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    cpu_percent()
+    if "--check" in sys.argv:
+        # Self-check: the stats, the notes file, every icon and the window list come out without error.
+        s = state()
+        assert 0 <= s["cpu"] <= 100 and 0 <= s["mem"] <= 100 and s["notes"], s
+        for t in TILES:
+            assert icon(t["id"]), t
+        for p in s["profiles"]:
+            assert icon("profile:" + p["dir"]), p
+        assert windows(), "no windows found"
+        print(json.dumps(s, indent=1))
+        sys.exit()
+    if sys.stdout is not None:
+        print("Board on http://0.0.0.0:%d/  books from %s" % (PORT, BOOKS), flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -10,4 +10,5 @@ object Prefs {
     const val SETTINGS = "settings"
     const val ZOOM = "zoom"
     const val NIGHT = "night"
+    const val BOARD = "board"
 }

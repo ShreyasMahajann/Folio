@@ -10,4 +10,8 @@
     <string name="zoom_out">A−</string>
     <string name="zoom_in">A+</string>
     <string name="night">Night</string>
+    <string name="board">Board</string>
+    <string name="board_address">Laptop address</string>
+    <string name="board_waiting">&lt;body style="background:#000;color:#a89f8c;font-size:28px;text-align:center;padding-top:160px"&gt;Waiting for the laptop at %1$s&lt;/body&gt;</string>
+    <string name="board_downloading">Saving %1$s to Download</string>
 </resources>

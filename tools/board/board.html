@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- target-densitydpi=device-dpi: one CSS pixel is one screen pixel on the Android 4.0 WebView, so icons stay sharp. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, target-densitydpi=device-dpi">
+<title>Board</title>
+<style>
+  /* Android 4.0 WebView: plain CSS, no flexbox, no ES6. Screen is 800x480 or 480x800. */
+  html, body { height: 100%; }
+  body { margin: 0; background: #000; color: #f4ecd8; font-family: sans-serif; overflow: hidden; }
+  /* No blue tap flash from the WebView; tiles show their own press colour instead. */
+  * { -webkit-tap-highlight-color: rgba(0, 0, 0, 0); -webkit-touch-callout: none; -webkit-user-select: none; }
+  #top { position: absolute; top: 0; left: 0; right: 0; bottom: 92px; }
+  #left { position: absolute; top: 0; bottom: 0; left: 0; width: 42%; text-align: center; }
+  #clock { font-size: 92px; line-height: 1; margin-top: 56px; }
+  #date { font-size: 18px; color: #a89f8c; margin-top: 8px; }
+  #stats { font-size: 15px; color: #6f675c; margin-top: 26px; line-height: 1.6; }
+  #stats.off { color: #b05030; }
+  #card { position: absolute; top: 14px; bottom: 10px; left: 42%; right: 14px; background: #15130f;
+          border: 1px solid #2a2521; border-radius: 10px; overflow: auto; }
+  #card h2 { font-size: 13px; font-weight: normal; letter-spacing: 2px; color: #6f675c; margin: 0;
+             padding: 10px 16px 6px; }
+  #notes { padding: 0 16px 12px; font-size: 17px; line-height: 1.35; white-space: pre-wrap; }
+  #books { padding: 0 16px 12px; font-size: 15px; }
+  #books a { color: #8fc1e3; text-decoration: none; display: block; padding: 3px 0; }
+  #bar { position: absolute; bottom: 0; left: 0; right: 0; height: 84px; padding: 0 2px;
+         background: #11100e; border-top: 1px solid #2a2521; white-space: nowrap; overflow-x: auto; }
+  /* Each tile is a 72x84 touch target with no gap to its neighbours; the whole block is tappable. */
+  .tile { display: inline-block; width: 70px; height: 78px; padding-top: 6px; text-align: center; font-size: 12px;
+          color: #a89f8c; vertical-align: top; overflow: hidden; border-radius: 8px; }
+  .tile:active { background: #2a2521; }
+  .tile img { width: 56px; height: 56px; border-radius: 28px; display: block; margin: 0 auto 3px; background: #2a2521; }
+  .sep { display: inline-block; width: 1px; height: 64px; margin: 10px 4px 0; background: #3a332d; vertical-align: top; }
+  /* Portrait (480 wide): clock on top, the notes card under it, the bar scrolls sideways. */
+  @media (orientation: portrait) {
+    #left { position: static; width: 100%; height: auto; }
+    #clock { font-size: 72px; margin-top: 18px; }
+    #stats { margin-top: 10px; }
+    #card { top: 190px; left: 12px; right: 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="top">
+  <div id="left">
+    <div id="clock">--:--</div>
+    <div id="date"></div>
+    <div id="stats">laptop not reachable</div>
+  </div>
+  <div id="card">
+    <h2>NOTES</h2>
+    <div id="notes"></div>
+    <div id="books"></div>
+  </div>
+</div>
+<div id="bar"></div>
+<script>
+  function two(n) { return n < 10 ? "0" + n : n; }
+  function tick() {
+    var d = new Date();
+    document.getElementById("clock").innerHTML = two(d.getHours()) + ":" + two(d.getMinutes());
+    document.getElementById("date").innerHTML = d.toDateString();
+  }
+
+  function post(path) {
+    var x = new XMLHttpRequest();
+    x.open("POST", path, true);
+    x.send();
+  }
+
+  function escape(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+  var version = 0;
+  function tile(iconName, label, onclick) {
+    return '<div class="tile" onclick="' + onclick + '"><img src="/icon/' + encodeURIComponent(iconName) +
+           '?v=' + version + '">' + escape(label) + "</div>";
+  }
+
+  function bar(tiles, profiles) {
+    var html = "";
+    for (var i = 0; i < tiles.length; i++) {
+      html += tile(tiles[i].id, tiles[i].name, "post('/open/" + tiles[i].id + "')");
+    }
+    html += '<span class="sep"></span>';
+    for (var j = 0; j < profiles.length; j++) {
+      html += tile("profile:" + profiles[j].dir, profiles[j].name,
+                   "post('/chrome/" + encodeURIComponent(profiles[j].dir) + "')");
+    }
+    document.getElementById("bar").innerHTML = html;
+  }
+
+  function refresh() {
+    var x = new XMLHttpRequest();
+    x.open("GET", "/api/state", true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var stats = document.getElementById("stats");
+      if (x.status !== 200) { stats.className = "off"; stats.innerHTML = "laptop not reachable"; return; }
+      var s = JSON.parse(x.responseText);
+      stats.className = "";
+      stats.innerHTML = "CPU " + s.cpu + "% &nbsp; RAM " + s.mem + "%" +
+        (s.battery === null ? "" : "<br>Battery " + s.battery + "%" + (s.charging ? ", charging" : ""));
+      document.getElementById("notes").innerHTML = escape(s.notes);
+      version = s.v;
+      if (!document.getElementById("bar").innerHTML) bar(s.tiles, s.profiles);
+      var books = "";
+      for (var i = 0; i < s.books.length; i++) {
+        books += '<a href="/books/' + encodeURIComponent(s.books[i]) + '">' + escape(s.books[i]) + "</a>";
+      }
+      document.getElementById("books").innerHTML = books ? "<h2>BOOKS ON THE LAPTOP</h2>" + books : "";
+    };
+    x.send();
+  }
+
+  tick(); refresh();
+  setInterval(tick, 1000);
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>
