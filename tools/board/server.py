@@ -6,6 +6,7 @@ The tablet shows it in the Board screen of Folio Lite, in one of two ways:
   - through the website, from any Wi-Fi: see relay.py. Used when the website's .env file is found.
   - from http://<this laptop>:8765/ on the local network. Used without the website, or with BOARD_LAN=1.
 """
+import base64
 import ctypes
 import hashlib
 import io
@@ -35,6 +36,7 @@ PORT = int(os.environ.get("BOARD_PORT", "8765"))
 STARTED = int(time.time())
 WEBSITE_ENV = os.environ.get("BOARD_WEBSITE_ENV", os.path.join(HERE, "..", "..", "..", "Website", ".env"))
 DISC = 96  # the Spotify logo that turns in the player
+COVER = 192  # the cover of the song: sharp on the website too
 ICON = 56  # pixels, drawn 1:1 on the tablet (board.html shows them at 56 CSS px)
 FONT = r"C:\Windows\Fonts\arialbd.ttf"
 VSCODE = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Programs\Microsoft VS Code\Code.exe")
@@ -320,7 +322,85 @@ def spotify_state():
     if playing:
         artist, _, song = title.partition(" - ")
         _last_track[:] = [song or artist, artist if song else ""]
-    return {"playing": playing, "song": _last_track[0], "artist": _last_track[1]}
+    want_cover(_last_track[0])
+    return {"playing": playing, "song": _last_track[0], "artist": _last_track[1], "cover": _cover["sig"]}
+
+
+# Windows knows the cover of the song that plays (it shows it in the volume flyout). PowerShell can
+# ask for it without another Python package. Prints the title, then the picture as base64.
+COVER_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$ext = [System.WindowsRuntimeSystemExtensions]
+$asTask = ($ext.GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Wait($operation, $type) {
+    $task = $asTask.MakeGenericMethod($type).Invoke($null, @($operation))
+    if (-not $task.Wait(5000)) { throw 'timeout' }
+    $task.Result
+}
+[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+[void][Windows.Storage.Streams.IInputStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+[void][Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$manager = Wait ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+$session = $manager.GetSessions() | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1
+if ($session) {
+    $song = Wait ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+    $song.Title
+    if ($song.Thumbnail) {
+        $stream = Wait ($song.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+        $memory = New-Object IO.MemoryStream
+        $asStream = [IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [Type[]]@([Windows.Storage.Streams.IInputStream]))
+        $asStream.Invoke($null, @($stream)).CopyTo($memory)
+        [Convert]::ToBase64String($memory.ToArray())
+    }
+}
+"""
+_cover = {"song": None, "sig": "", "jpeg": None}  # song: the one the last search was for
+
+
+def want_cover(song):
+    """Starts a search for the cover when the song is another one. The board shows it when it is there."""
+    if _cover["song"] != song:
+        _cover["song"] = song
+        threading.Thread(target=find_cover, args=(song,), daemon=True).start()
+
+
+def find_cover(song):
+    """Until the right cover is there, the Spotify logo shows: no cover is better than the last song's."""
+    _cover.update(sig="", jpeg=None)
+    for _ in range(4):  # Windows hears about a new song a moment after the window title changes
+        title, data = read_cover()
+        if _cover["song"] != song:
+            return  # skipped on; the next search is already running
+        if title and not song:  # the server started while Spotify was paused
+            _last_track[0] = _cover["song"] = song = title
+        if data and title == song:
+            _cover.update(sig=hashlib.md5(data).hexdigest()[:8], jpeg=data)
+            return
+        time.sleep(1)
+
+
+def read_cover():
+    """(title, JPEG) of the song that Spotify plays now; the JPEG is None when there is none."""
+    code = base64.b64encode(COVER_SCRIPT.encode("utf-16-le")).decode()
+    try:
+        out = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", code],
+                             capture_output=True, stdin=subprocess.DEVNULL, timeout=20,
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout.decode("utf-8", "replace")
+        lines = out.lstrip("\ufeff").splitlines()
+        if len(lines) < 2:
+            return (lines[0] if lines else ""), None
+        if Image is None:
+            return lines[0], None
+        image = Image.open(io.BytesIO(base64.b64decode(lines[1]))).convert("RGB")
+        image.thumbnail((COVER, COVER))
+        jpeg = io.BytesIO()
+        image.save(jpeg, "JPEG", quality=85)
+        return lines[0], jpeg.getvalue()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "", None
 
 
 APPCOMMANDS = {"playpause": 14, "next": 11, "prev": 12}
@@ -451,6 +531,8 @@ def board_files(s):
         data = icon(name)
         if data:
             yield "/icon/" + name, "image/png", data
+    if _cover["jpeg"]:
+        yield "/cover", "image/jpeg", _cover["jpeg"]
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -469,6 +551,9 @@ class Handler(SimpleHTTPRequestHandler):
             # For the tablet's boot script, in the form of toolbox `date -s`. Local time: the
             # tablet's toolbox ignores -u, and both machines are set to the same time zone.
             return self.send_bytes(time.strftime("%Y%m%d.%H%M%S\n").encode(), "text/plain")
+        if path == "/cover":
+            data = _cover["jpeg"]
+            return self.send_bytes(data, "image/jpeg") if data else self.send_error(404)
         if path.startswith("/icon/"):
             data = icon(path[len("/icon/"):])
             return self.send_bytes(data, "image/png") if data else self.send_error(404)
@@ -518,6 +603,8 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     if "--check" in sys.argv:
         # Self-check: the state, the long poll, every icon and the window list come out without error.
+        state()
+        time.sleep(6)  # the search for the cover ends, so it does not change the state below
         s = changed_state("", wait=1)
         assert s["notes"] and s["sig"] and abs(s["now"] / 1000 - time.time()) < 5, s
         t = time.time()
@@ -530,6 +617,9 @@ if __name__ == "__main__":
         for g in GLYPHS:
             assert icon("ctl-" + g), g
         assert icon("spotify-big")
+        if s["spotify"] and s["spotify"]["song"]:
+            title, jpeg = read_cover()
+            assert title and (jpeg is None or jpeg[:2] == b"\xff\xd8"), title
         assert len(list(board_files(s))) > len(GLYPHS)
         assert not act("/open/nothing", "") and not act("/chrome/../x", "") and not act("/else", "")
         v = volume()
