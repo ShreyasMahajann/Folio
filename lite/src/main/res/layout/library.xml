@@ -3,13 +3,28 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ListView
-        android:id="@android:id/list"
+    <TextView
+        android:id="@+id/pull"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="70dp"
+        android:gravity="center"
+        android:text="@string/pull_more"
+        android:visibility="gone" />
+
+    <GridView
+        android:id="@+id/books"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:columnWidth="190dp"
+        android:horizontalSpacing="12dp"
+        android:numColumns="auto_fit"
+        android:padding="12dp"
+        android:stretchMode="columnWidth"
+        android:verticalSpacing="12dp" />
 
     <TextView
-        android:id="@android:id/empty"
+        android:id="@+id/empty"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"

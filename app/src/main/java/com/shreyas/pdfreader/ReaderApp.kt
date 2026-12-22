@@ -8,6 +8,7 @@ import com.shreyas.pdfreader.data.CoverWriter
 import com.shreyas.pdfreader.data.LibraryRepository
 import com.shreyas.pdfreader.data.UpdateChecker
 import com.shreyas.pdfreader.data.SettingsStore
+import com.shreyas.pdfreader.data.Sync
 import com.shreyas.pdfreader.data.db.AppDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ class AppContainer(context: Context) {
     val repository = LibraryRepository(context, database, covers)
     val settings = SettingsStore(context)
     val updates = UpdateChecker(context)
+    val sync = Sync(context, appScope, repository)
 
     /** PDFs that arrive through "Open with" or the Share Sheet. */
     val incomingDocuments = Channel<Uri>(Channel.BUFFERED)

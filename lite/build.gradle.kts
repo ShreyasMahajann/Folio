@@ -43,6 +43,9 @@ android {
         }
     }
 
+    // Sync between devices is the same code in both apps.
+    sourceSets["main"].java.srcDir("../shared/java")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -61,6 +64,11 @@ dependencies {
     implementation(libs.pdfium.android) {
         exclude(group = "com.android.support")
     }
+
+    // TLS 1.2 and 1.3 for the board. Android 4.0 has only TLS 1.0, which web servers refuse.
+    // Newer versions of this library do not run on Android 4.0.
+    //noinspection GradleDependency
+    implementation(libs.conscrypt.android)
 
     testImplementation(libs.junit)
 }

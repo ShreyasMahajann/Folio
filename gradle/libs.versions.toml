@@ -11,6 +11,7 @@ room = "2.8.4"
 datastore = "1.2.0"
 mlkitText = "16.0.1"
 pdfium = "1.9.0"
+conscrypt = "2.5.3"
 pdfbox = "2.0.27.0"
 json = "20180813"
 junit = "4.13.2"
@@ -39,6 +40,7 @@ mlkit-text-chinese = { module = "com.google.mlkit:text-recognition-chinese", ver
 mlkit-text-japanese = { module = "com.google.mlkit:text-recognition-japanese", version.ref = "mlkitText" }
 mlkit-text-korean = { module = "com.google.mlkit:text-recognition-korean", version.ref = "mlkitText" }
 pdfium-android = { module = "com.github.barteksc:pdfium-android", version.ref = "pdfium" }
+conscrypt-android = { module = "org.conscrypt:conscrypt-android", version.ref = "conscrypt" }
 pdfbox-android = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfbox" }
 json = { module = "org.json:json", version.ref = "json" }
 junit = { module = "junit:junit", version.ref = "junit" }

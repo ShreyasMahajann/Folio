@@ -11,8 +11,8 @@
   body { margin: 0; background: #000; color: #f4ecd8; font-family: sans-serif; overflow: hidden; }
   /* No blue tap flash from the WebView; tiles show their own press colour instead. */
   * { -webkit-tap-highlight-color: rgba(0, 0, 0, 0); -webkit-touch-callout: none; -webkit-user-select: none; }
-  /* One layout for both orientations (the tablet stays in portrait, 480x800): Spotify and Notes
-     beside the clock, the notes card right under the date, every Chrome profile in one bottom row. */
+  /* Portrait: Gmail and Notes beside the clock, the notes card under the date, then Spotify, then every
+     Chrome profile in one bottom row. The landscape rules at the end put the card beside the clock. */
   #head { position: relative; height: 118px; text-align: center; }
   #clock { font-size: 72px; line-height: 1; padding-top: 16px; }
   #date { font-size: 18px; color: #a89f8c; margin-top: 6px; }
@@ -60,7 +60,23 @@
           color: #a89f8c; vertical-align: top; overflow: hidden; text-overflow: ellipsis; border-radius: 8px; }
   .tile.down { background: #2a2521; }
   .tile.on { background: #5a2420; color: #f4ecd8; }
+  #reading { padding: 0 16px 12px; font-size: 17px; color: #8fc1e3; }
+  #reading small { font-size: 14px; color: #a89f8c; }
+  #reading div { padding: 6px 0; }
+  #reading .down { background: #2a2521; }
   .tile img { width: 56px; height: 56px; border-radius: 28px; display: block; margin: 0 auto 3px; background: #2a2521; }
+  /* Landscape, 800x444 above the system bar: the clock and Spotify on the left, the card on the right. */
+  @media (orientation: landscape) {
+    #head { width: 392px; }
+    #card, .open #card { top: 12px; bottom: 100px; left: 404px; right: 12px; }
+    #sp { right: auto; width: 378px; top: 130px; bottom: auto; }
+    .open #sp { height: 212px; }
+    .open #disc { left: 14px; top: 12px; width: 64px; height: 64px; }
+    .open #song { left: 94px; top: 18px; }
+    .open #artist { left: 94px; top: 48px; }
+    .open #ctl { top: 84px; }
+    .open #vol { top: 150px; }
+  }
 </style>
 </head>
 <body>
@@ -74,6 +90,7 @@
 <div id="card">
   <h2>NOTES</h2>
   <div id="notes"></div>
+  <div id="reading"></div>
   <div id="books"></div>
 </div>
 <div id="sp">
@@ -112,6 +129,11 @@
   function post(path) {
     var x = new XMLHttpRequest();
     x.open("POST", path, true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      if (x.status !== 200) put("off", "tap not sent");
+      else if (poll) { quick = 8; again(600); }  // through the website: look for the result soon
+    };
     x.send();
   }
 
@@ -217,7 +239,8 @@
     level = v;
     showVolume(v);
     var now = new Date().getTime();
-    if (now - lastSent > 200) { lastSent = now; post("/volume/" + v); }
+    if (!poll && now - lastSent > 200) {  // through the website only the last level goes out
+      lastSent = now; post("/volume/" + v); }
   }
   var vol = document.getElementById("vol");
   vol.addEventListener("touchstart", function (e) { dragging = true; level = -1; slide(e); }, false);
@@ -226,7 +249,6 @@
 
   var drawnBar = "";
   function show(s) {
-    put("off", "");
     put("notes", escape(s.notes));
     spotify(s.spotify, s.volume);
     var tiles = JSON.stringify([s.tiles, s.profiles, s.v]);
@@ -238,13 +260,29 @@
     put("books", books ? "<h2>BOOKS ON THE LAPTOP</h2>" + books : "");
   }
 
-  var sig = "", started = 0;
+  // Called by the Board screen of Folio Lite with the book that was read last.
+  function reading(title, place) {
+    put("reading", '<div data-href="folio:continue">Continue reading: ' + escape(title) + "<br><small>" + escape(place) + "</small></div>");
+  }
+
+  // On the local network the server holds a request until something changes. The website answers at once
+  // and says in "poll" how long to wait; after a tap the page asks more often for a while.
+  var sig = "", started = 0, poll = 0, quick = 0, asking = false, timer;
+  function again(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(function () { if (!asking) refresh(); }, ms);
+  }
   function refresh() {
     var x = new XMLHttpRequest();
+    asking = true;
     x.open("GET", "/api/state?since=" + sig, true);
+    // A stalled connection gives no error. The server answers within 50 s; after that ask again.
+    var stalled = setTimeout(function () { x.abort(); }, 60000);
     x.onreadystatechange = function () {
-      if (x.readyState !== 4) return;
-      if (x.status !== 200) { put("off", "laptop not reachable"); setTimeout(refresh, 5000); return; }
+      if (x.readyState !== 4 || !asking) return;
+      clearTimeout(stalled);
+      asking = false;
+      if (x.status !== 200) { put("off", poll ? "no connection" : "laptop not reachable"); again(5000); return; }
       var s = JSON.parse(x.responseText);
       if (started && s.v !== started) { location.reload(); return; }  // server restarted: new page or layout
       started = s.v;
@@ -252,7 +290,9 @@
       offset = s.now - new Date().getTime();
       if (Math.abs(offset - before) > 1000) clock();
       if (s.sig !== sig) { sig = s.sig; show(s); }
-      setTimeout(refresh, 100);
+      put("off", s.off ? "laptop is off or asleep" : "");
+      poll = s.poll || 0;
+      again(!poll ? 100 : quick-- > 0 ? 1000 : poll);
     };
     x.send();
   }

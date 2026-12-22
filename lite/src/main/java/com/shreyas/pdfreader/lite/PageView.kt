@@ -3,8 +3,6 @@ package com.shreyas.pdfreader.lite
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.GestureDetector
@@ -29,10 +27,17 @@ class PageView(context: Context, attrs: AttributeSet) : View(context, attrs) {
 
     var listener: Listener? = null
 
-    var night = false
+    var theme = Theme.DAY
         set(value) {
             field = value
-            paint.colorFilter = if (value) INVERT else null
+            paint.colorFilter = value.filter
+            invalidate()
+        }
+
+    /** Shows the red ribbon in the corner. */
+    var marked = false
+        set(value) {
+            field = value
             invalidate()
         }
 
@@ -67,11 +72,12 @@ class PageView(context: Context, attrs: AttributeSet) : View(context, attrs) {
     private fun maxY() = max(0, (bitmap?.height ?: 0) - height)
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(if (night) Color.BLACK else Color.WHITE)
+        canvas.drawColor(theme.paper)
         val page = bitmap ?: return
         // A page that is shorter than the screen stays in the centre.
         val top = if (page.height < height) (height - page.height) / 2 else -offsetY
         canvas.drawBitmap(page, -offsetX.toFloat(), top.toFloat(), paint)
+        if (marked) canvas.drawRect(width - 34f, 0f, width - 20f, 30f, RIBBON)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -123,13 +129,6 @@ class PageView(context: Context, attrs: AttributeSet) : View(context, attrs) {
     })
 
     private companion object {
-        val INVERT = ColorMatrixColorFilter(
-            floatArrayOf(
-                -1f, 0f, 0f, 0f, 255f,
-                0f, -1f, 0f, 0f, 255f,
-                0f, 0f, -1f, 0f, 255f,
-                0f, 0f, 0f, 1f, 0f,
-            )
-        )
+        val RIBBON = Paint().apply { color = 0xFFC0392B.toInt() }
     }
 }

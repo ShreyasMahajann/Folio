@@ -54,7 +54,7 @@ fun DocumentCard(
         value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(item.cover.path)?.asImageBitmap() }
     }
     val percent = progressPercent(item.pageNumber - 1, item.pageCount)
-    val opened = document.lastOpenedAt != null
+    val opened = document.lastOpenedAt != null || item.document.currentPage > 0  // read on another device
 
     Column(
         modifier

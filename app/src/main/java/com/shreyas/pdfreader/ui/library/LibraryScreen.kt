@@ -7,6 +7,8 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import com.shreyas.pdfreader.MainActivity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -39,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +74,8 @@ fun LibraryScreen(
     val snackbar = remember { SnackbarHostState() }
     var renaming by remember { mutableStateOf<DocumentEntity?>(null) }
     var removing by remember { mutableStateOf<DocumentEntity?>(null) }
+    var showSync by remember { mutableStateOf(false) }
+    val syncState by viewModel.sync.state.collectAsStateWithLifecycle()
     var sharing by remember { mutableStateOf<DocumentEntity?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -100,6 +106,9 @@ fun LibraryScreen(
             TopAppBar(
                 title = { Text("Library", fontFamily = FontFamily.Serif) },
                 actions = {
+                    IconButton(onClick = { showSync = true }) {
+                        Icon(Icons.Filled.AccountCircle, contentDescription = "Sync your devices")
+                    }
                     IconButton(onClick = onSearch) {
                         Icon(Icons.Filled.Search, contentDescription = "Find a PDF on the web")
                     }
@@ -119,7 +128,22 @@ fun LibraryScreen(
                     onLater = { viewModel.dismissUpdate(release) },
                 )
             }
-            Box(Modifier.fillMaxSize()) {
+            // Only a pull shows the indicator, not the syncs that run by themselves.
+            var pulled by remember { mutableStateOf(false) }
+            LaunchedEffect(pulled) {
+                if (!pulled) return@LaunchedEffect
+                delay(500)  // the sync starts on another thread
+                viewModel.sync.state.first { !it.running }
+                pulled = false
+            }
+            PullToRefreshBox(
+                isRefreshing = pulled,
+                onRefresh = {
+                    pulled = true
+                    if (syncState.site == null) showSync = true else viewModel.sync.request()
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 val loaded = items
                 when {
                     loaded == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -156,6 +180,15 @@ fun LibraryScreen(
         }
     }
 
+    if (showSync) {
+        SyncDialog(
+            state = syncState,
+            onSignIn = viewModel.sync::signIn,
+            onSyncNow = viewModel.sync::request,
+            onSignOut = viewModel.sync::signOut,
+            onDismiss = { showSync = false },
+        )
+    }
     renaming?.let { document ->
         RenameDialog(
             document = document,

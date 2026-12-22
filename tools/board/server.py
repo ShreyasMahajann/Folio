@@ -2,7 +2,9 @@
 
 Standard library only; Pillow is used for sharp icons when it is installed. Start with:
     python tools/board/server.py
-The tablet opens http://<this laptop>:8765/ in the Board screen of Folio Lite.
+The tablet shows it in the Board screen of Folio Lite, in one of two ways:
+  - through the website, from any Wi-Fi: see relay.py. Used when the website's .env file is found.
+  - from http://<this laptop>:8765/ on the local network. Used without the website, or with BOARD_LAN=1.
 """
 import ctypes
 import hashlib
@@ -19,6 +21,8 @@ import uuid
 import winreg
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+import relay
+
 try:
     from PIL import Image, ImageDraw, ImageFont
 except ImportError:  # icons are then served as they are
@@ -29,6 +33,7 @@ NOTES = os.path.join(HERE, "notes.md")
 BOOKS = os.environ.get("BOARD_BOOKS", r"D:\Books")
 PORT = int(os.environ.get("BOARD_PORT", "8765"))
 STARTED = int(time.time())
+WEBSITE_ENV = os.environ.get("BOARD_WEBSITE_ENV", os.path.join(HERE, "..", "..", "..", "Website", ".env"))
 DISC = 96  # the Spotify logo that turns in the player
 ICON = 56  # pixels, drawn 1:1 on the tablet (board.html shows them at 56 CSS px)
 FONT = r"C:\Windows\Fonts\arialbd.ttf"
@@ -409,6 +414,45 @@ def changed_state(since, wait=50):
     return s
 
 
+def act(path, query):
+    """Does what a tap on the board asks for. False for anything that is not on the board."""
+    name = path.strip("/").split("/")[-1]
+    if path.startswith("/chrome/"):
+        profile = next((p for p in chrome_profiles() if p["dir"] == name), None)
+        if profile is None:
+            return False
+        # A new window: with a URL, Chrome would add a tab to the profile's open window and leave
+        # it behind other windows, where nothing here can find it to bring it forward.
+        extra = ["--new-window", "https://mail.google.com/"] if query == "gmail" else []
+        launch(lambda: subprocess.Popen([CHROME, "--profile-directory=" + name] + extra), profile["name"])
+    elif path.startswith("/spotify/") and name in APPCOMMANDS:
+        return spotify_command(name)
+    elif path.startswith("/volume/") and name.isdigit():
+        volume(int(name))
+    elif path.startswith("/open/"):
+        tile = next((t for t in TILES if t["id"] == name), None)
+        if tile is None:
+            return False
+        if tile.get("run"):
+            launch(lambda: subprocess.Popen(tile["run"]), tile.get("title"))
+        elif tile.get("open"):
+            launch(lambda: os.startfile(tile["open"]), tile.get("title"))
+    else:
+        return False
+    return True
+
+
+def board_files(s):
+    """Everything the page loads besides the state, for the website."""
+    yield "/", "text/html; charset=utf-8", open(os.path.join(HERE, "board.html"), "rb").read()
+    names = ["spotify-big"] + ["ctl-" + g for g in GLYPHS]
+    names += [t["id"] for t in s["tiles"]] + ["profile:" + p["dir"] for p in s["profiles"]]
+    for name in names:
+        data = icon(name)
+        if data:
+            yield "/icon/" + name, "image/png", data
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)
@@ -439,31 +483,9 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(url.path)
-        name = path.strip("/").split("/")[-1]
-        if path.startswith("/chrome/"):
-            profile = next((p for p in chrome_profiles() if p["dir"] == name), None)
-            if profile is None:
-                return self.send_error(404)
-            # A new window: with a URL, Chrome would add a tab to the profile's open window and leave
-            # it behind other windows, where nothing here can find it to bring it forward.
-            extra = ["--new-window", "https://mail.google.com/"] if url.query == "gmail" else []
-            launch(lambda: subprocess.Popen([CHROME, "--profile-directory=" + name] + extra), profile["name"])
-        elif path.startswith("/spotify/") and name in APPCOMMANDS:
-            if not spotify_command(name):
-                return self.send_error(404)
-        elif path.startswith("/volume/") and name.isdigit():
-            volume(int(name))
-        elif path.startswith("/open/"):
-            tile = next((t for t in TILES if t["id"] == name), None)
-            if tile is None:
-                return self.send_error(404)
-            if tile.get("run"):
-                launch(lambda: subprocess.Popen(tile["run"]), tile.get("title"))
-            elif tile.get("open"):
-                launch(lambda: os.startfile(tile["open"]), tile.get("title"))
-        else:
+        if not act(path, url.query):
             return self.send_error(404)
-        self.send_json({"ok": name})
+        self.send_json({"ok": path})
 
     def send_json(self, data):
         self.send_bytes(json.dumps(data).encode("utf-8"), "application/json")
@@ -508,10 +530,18 @@ if __name__ == "__main__":
         for g in GLYPHS:
             assert icon("ctl-" + g), g
         assert icon("spotify-big")
+        assert len(list(board_files(s))) > len(GLYPHS)
+        assert not act("/open/nothing", "") and not act("/chrome/../x", "") and not act("/else", "")
         v = volume()
         assert v is None or (0 <= v <= 100 and volume(v) == v), v  # setting the same level changes nothing
         print(json.dumps(s, indent=1))
         sys.exit()
-    if sys.stdout is not None:
-        print("Board on http://0.0.0.0:%d/  books from %s" % (PORT, BOOKS), flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    if sys.stdout is None:  # started with pythonw.exe: no console, and print would fail
+        sys.stdout = open(os.devnull, "w")
+    uri = relay.mongo_uri(WEBSITE_ENV)
+    if uri:
+        relay.start(uri, state, board_files, act)
+    # With the website in use, nothing on the local network can reach this server.
+    host = "0.0.0.0" if not uri or os.environ.get("BOARD_LAN") == "1" else "127.0.0.1"
+    print("Board on http://%s:%d/  website %s  books from %s" % (host, PORT, "on" if uri else "off", BOOKS), flush=True)
+    ThreadingHTTPServer((host, PORT), Handler).serve_forever()

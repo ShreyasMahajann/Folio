@@ -44,6 +44,9 @@ android {
         }
     }
 
+    // Sync between devices is the same code in both apps.
+    sourceSets["main"].java.srcDir("../shared/java")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
