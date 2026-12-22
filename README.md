@@ -34,6 +34,7 @@ Update notice in the library:
 
 | Area | What works in v1 |
 |---|---|
+| Sync | Optional. Keeps books and reading positions the same on all your devices, through your own website. See [Sync](#sync) |
 | Import | Android file picker, "Open with", Share Sheet |
 | Web search | Searches Google and DuckDuckGo for `filetype:pdf <name>` and shows each file one time. Each result is a card with the first page, the page count and the size. More results load at the end of the list. A tapped card opens as a preview. It enters the library only after "Add to library". Keeps the last 20 searches, with **Clear history** |
 | Library | Cover grid, progress, last-opened order, rename, remove |
@@ -65,14 +66,52 @@ as a PDF reader.
 | | Folio (`app`) | Folio Lite (`lite`) |
 |---|---|---|
 | Android | 12 or newer | 4.0.3 or newer, 32-bit ARM |
-| APK size | About 55 MB | About 3 MB |
+| APK size | About 55 MB | About 4 MB |
 | Built with | Jetpack Compose, Room, ML Kit | Platform views and pdfium. No Compose, no AndroidX |
 | Application id | `com.shreyas.pdfreader` | `com.shreyas.pdfreader.lite` |
 
-What Folio Lite does: lists the PDFs it finds in the device storage, turns the page with a tap, a swipe or
-the volume keys, remembers the page of each book, and has four zoom steps and a night mode.
+What Folio Lite does:
 
-Not in Folio Lite: text mode, web search, bookmarks, highlights, covers, delete and crop pages, share.
+- Shows the PDFs it finds in the device storage with their covers and progress, the last opened first.
+- Turns the page with a tap, a swipe or the volume keys, and remembers the page of each book.
+- Cuts the empty margins off, so the print fills a small screen. Print outside the usual area is never cut.
+- Table of contents, go to page, bookmarks, and a way back after each jump.
+- Shows the time left in the chapter and the book, from the reading speed in that book.
+- Day, sepia and night colours, four zoom steps, brightness for the reader only.
+- Keeps the screen on for five minutes after the last touch.
+
+Not in Folio Lite: text mode, web search, highlights, delete pages, share.
+
+### Board
+
+The second icon of Folio Lite turns an old tablet into a desk board for a Windows laptop: clock, notes,
+Spotify, volume, Chrome profiles, and the book that was read last. `tools/board/board.bat` starts the
+laptop side. There are two ways from the tablet to the laptop:
+
+| In Folio Lite | Way | Needs |
+|---|---|---|
+| Signed in under **Sync** | Through the website, from any Wi-Fi | `pymongo` and the website's `.env` on the laptop |
+| Not signed in, laptop address such as `192.168.137.1` | Straight to the laptop | Both on one network. Set `BOARD_LAN=1` when the website is also in use |
+
+Through the website, a tap goes to the website, into MongoDB, and at once to the laptop over a connection
+that stays open (`tools/board/relay.py`). The laptop needs no open port. It drops commands older than
+30 seconds, so nothing opens by itself when it wakes up. The list of PDFs on the laptop works only on the
+local network. Android 4.0 cannot talk to modern web servers, so Folio Lite brings its own TLS (Conscrypt)
+and root certificates.
+
+### Sync
+
+Both apps work without an account. To keep a phone and a tablet the same, sign in on both with the address of
+your website and its password (**Sync** in the library). A book that you add on one device then arrives on the
+other, and each device opens a book at the page where you stopped last.
+
+- The website needs `/api/sync` (in the Website repository). It keeps the books in MongoDB, at most 350 MB.
+- A book is known by the SHA-256 of its file, so the same file on two devices is one book.
+- The last page turn wins. Opening a book is not a page turn.
+- A removed book leaves only that device and does not come back to it. It stays on the website.
+- Page numbers, titles and files sync. Bookmarks, highlights, covers and page edits do not.
+- Pull the library down to sync at once. Covers go to the website too, for its `/stats` page.
+- Sync runs while the app is open. The password goes out over HTTPS only.
 
 Both apps install side by side. A release on GitHub holds only the Folio APK. Build Folio Lite on a PC:
 

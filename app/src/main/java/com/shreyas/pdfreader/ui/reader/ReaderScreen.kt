@@ -21,10 +21,12 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,6 +110,18 @@ private fun ReaderContent(
         viewModel.onPageChanged(target)
         jumps.tryEmit(target)
     }
+
+    val jumpToRemote by rememberUpdatedState<(Int) -> Unit> { page ->
+        val before = state.currentPage
+        if (page != before) {
+            jumpTo(page)
+            scope.launch {
+                val answer = snackbar.showSnackbar("Page ${page + 1}, from your other device", "Go back", duration = SnackbarDuration.Long)
+                if (answer == SnackbarResult.ActionPerformed) jumpTo(before)
+            }
+        }
+    }
+    LaunchedEffect(viewModel) { viewModel.remotePages.collect { jumpToRemote(it) } }
 
     ReaderWindowEffects(settings, chromeVisible)
 

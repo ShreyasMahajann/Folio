@@ -26,6 +26,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Gets what other devices read when the app comes up, and sends what was read here when it goes.
+    override fun onStart() {
+        super.onStart()
+        container.sync.request()
+    }
+
+    override fun onStop() {
+        container.sync.request()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)

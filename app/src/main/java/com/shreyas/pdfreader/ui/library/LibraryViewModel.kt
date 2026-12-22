@@ -28,6 +28,8 @@ import java.io.File
 
 class LibraryViewModel(container: AppContainer) : ViewModel() {
 
+    val sync = container.sync
+
     private val repository = container.repository
     private val settings = container.settings
     private val updates = container.updates
@@ -73,6 +75,7 @@ class LibraryViewModel(container: AppContainer) : ViewModel() {
             _importing.value = true
             try {
                 repository.import(uri)
+                sync.request()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

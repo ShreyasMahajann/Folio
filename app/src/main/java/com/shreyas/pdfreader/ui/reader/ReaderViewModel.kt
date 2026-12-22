@@ -26,11 +26,14 @@ import com.shreyas.pdfreader.pdf.PageOcr
 import com.shreyas.pdfreader.pdf.PageSource
 import com.shreyas.pdfreader.pdf.positionOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -91,6 +94,9 @@ class ReaderViewModel(
     val notes: StateFlow<List<NoteEntity>> =
         repository.observeNotes(documentId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** Pages that the reader got to on another device while this book is open. */
+    val remotePages: Flow<Int> = container.sync.moves.filter { it.documentId == documentId }.map { it.page }
+
     private var document: DocumentEntity? = null
     private var source: PageSource? = null
     private var ocr: PageOcr? = null
@@ -100,6 +106,7 @@ class ReaderViewModel(
 
     init {
         viewModelScope.launch { load() }
+        container.sync.request()
     }
 
     private suspend fun load() {
@@ -240,6 +247,7 @@ class ReaderViewModel(
     fun onPageChanged(page: Int) {
         if (page == _state.value.currentPage) return
         _state.update { it.copy(currentPage = page) }
+        container.sync.turned(documentId)
         // App scope, so the write finishes even when the reader closes right after the page turn.
         container.appScope.launch { repository.saveProgress(documentId, page) }
     }
@@ -292,6 +300,7 @@ class ReaderViewModel(
     override fun onCleared() {
         source?.close()
         ocr?.close()
+        container.sync.request()
     }
 
     companion object {

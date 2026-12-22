@@ -5,13 +5,40 @@
     <string name="rescan">Scan again</string>
     <string name="cannot_open">This PDF cannot be opened.</string>
     <string name="page_of">Page %1$d of %2$d</string>
-    <string name="page_short">%1$d / %2$d</string>
+    <string name="footer">%1$d / %2$d  ·  %3$d%%</string>
+    <string name="left_in_chapter">  ·  %1$s left in chapter</string>
+    <string name="left_in_book">  ·  %1$s in book</string>
     <string name="size_mb">%1$.1f MB</string>
     <string name="zoom_out">A−</string>
     <string name="zoom_in">A+</string>
-    <string name="night">Night</string>
+    <string name="trim">Margins</string>
+    <string name="theme">Colours</string>
+    <string name="brightness">Light</string>
+    <string name="contents">Contents</string>
+    <string name="no_contents">This PDF has no table of contents.</string>
+    <string name="go_to">Go to</string>
+    <string name="go_to_title">Go to page (1 to %1$d)</string>
+    <string name="mark">Bookmark</string>
+    <string name="unmark">Unmark</string>
+    <string name="marks">Bookmarks</string>
+    <string name="no_marks">No bookmarks in this book.</string>
+    <string name="back_to">Back to page %1$d</string>
     <string name="board">Board</string>
-    <string name="board_address">Laptop address</string>
-    <string name="board_waiting">&lt;body style="background:#000;color:#a89f8c;font-size:28px;text-align:center;padding-top:160px"&gt;Waiting for the laptop at %1$s&lt;/body&gt;</string>
+    <string name="board_address">Board address</string>
+    <string name="board_waiting">&lt;body style="background:#000;color:#a89f8c;font-size:28px;text-align:center;padding-top:160px"&gt;Waiting for %1$s&lt;/body&gt;</string>
     <string name="board_downloading">Saving %1$s to Download</string>
+    <string name="pull_more">Pull down to sync</string>
+    <string name="pull_release">Let go to sync</string>
+    <string name="sync">Sync</string>
+    <string name="sync_about">Optional. Keeps your books and your page the same on all your devices, through your own website.</string>
+    <string name="sync_site">Website address</string>
+    <string name="sync_password_hint">Password</string>
+    <string name="sync_sign_in">Sign in</string>
+    <string name="sync_sign_out">Sign out</string>
+    <string name="sync_bad_site">This is not a website address.</string>
+    <string name="sync_done">Books are in sync</string>
+    <string name="sync_full">In sync, but the website has no space for some books.</string>
+    <string name="sync_password">Sync: the password is wrong.</string>
+    <string name="sync_failed">Sync: the website cannot be reached.</string>
+    <string name="sync_moved">Page %1$d, from your other device</string>
 </resources>
