@@ -29,14 +29,20 @@
   /* A tap on the notes opens them on the laptop, so they fill the card when there is nothing below. */
   #notes { padding: 0 16px 12px; min-height: 90px; font-size: 17px; line-height: 1.35; white-space: pre-wrap; }
   #notes.down, .row.down { background: #2a2521; }
-  /* The playlists cover everything above the profiles, in columns, so that all of them show at once. */
-  #pick, .open #pick { display: none; z-index: 1; top: 8px; bottom: 97px; }
-  #pick div { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The playlists cover everything above the profiles, in columns, so that all of them show at once.
+     Hidden and not display: none: the WebView then has the covers ready before the first tap. */
+  #pick, .open #pick { visibility: hidden; z-index: 1; top: 8px; bottom: 97px; }
+  #pick .head, .row { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #pick .head { height: 46px; padding: 0 16px; line-height: 46px; color: #a89f8c; }
   #pick .close { float: right; margin: 0 -16px 0 12px; padding: 0 20px; color: #f4ecd8; }
   #pick .close.down { background: #2a2521; }
   .row { float: left; width: 50%; height: 42px; padding: 0 8px; line-height: 41px; border-top: 1px solid #2a2521;
          -webkit-box-sizing: border-box; box-sizing: border-box; }
+  #pick .shuffle img { float: left; width: 30px; height: 30px; margin: 8px 6px 0 0; }
+  #pick .on { color: #1db954; }
+  .row b { display: none; float: right; width: 20px; height: 20px; margin: 11px 2px 0 6px; border-radius: 10px;
+           background: #1f5c38 url(/icon/ctl-done); -webkit-background-size: 20px 20px; background-size: 20px 20px; }
+  #pick.add .has b { display: block; }
   .row i { float: left; width: 32px; height: 32px; margin: 4px 10px 0 0; border-radius: 4px; background: #2a2521 no-repeat; }
   #pick p { margin: 0; padding: 4px 16px; font-size: 16px; line-height: 1.4; color: #a89f8c; }
   #books { padding: 0 16px 12px; font-size: 15px; }
@@ -50,8 +56,13 @@
   #song { position: absolute; left: 74px; right: 16px; top: 24px; font-size: 17px; color: #a89f8c;
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #artist, #ctl, #vol, #seek, #add { display: none; }
-  .open #card { bottom: 293px; }
-  .open #sp { height: 186px; }
+  /* Closed: a second button beside the logo opens the playlists. */
+  #lib { position: absolute; right: 4px; top: 0; width: 72px; height: 72px; text-align: center; color: #a89f8c; font-size: 17px; }
+  #lib img { display: block; width: 44px; height: 44px; margin: 14px auto 0; }
+  #lib span { display: none; }
+  .open #lib { display: none; }
+  .open #card { bottom: 345px; }
+  .open #sp { height: 238px; }
   .open #disc { top: 10px; width: 60px; height: 60px; }
   .playing #disc { -webkit-animation: spin 8s linear infinite; }
   .playing #disc.cover { -webkit-animation: none; }
@@ -60,25 +71,24 @@
   .open #song { left: 84px; right: 84px; top: 14px; font-size: 20px; color: #f4ecd8; }
   .open #artist { display: block; position: absolute; left: 84px; right: 84px; top: 44px; font-size: 15px;
                   color: #a89f8c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .open #ctl { display: block; position: absolute; left: 0; width: 240px; top: 124px; text-align: center; white-space: nowrap; }
+  .open #ctl { display: block; position: absolute; left: 0; right: 0; top: 125px; text-align: center; white-space: nowrap; }
   .open #add { display: block; position: absolute; right: 4px; top: 4px; width: 72px; height: 72px; border-radius: 10px; }
-  #add img { display: block; width: 40px; height: 40px; margin: 14px auto 0; border: 2px solid #a89f8c; border-radius: 22px; }
-  #add.on { background: #5a2420; }
-  .btn { display: inline-block; width: 76px; height: 58px; border-radius: 10px; }
+  #add img { display: block; width: 40px; height: 40px; margin: 14px auto 0; border: 2px solid #6f675c; border-radius: 22px; }
+  #add.saved img { width: 26px; height: 26px; margin-top: 21px; background: #1f5c38; border-color: #1f5c38; }
+  .btn { display: inline-block; width: 19%; height: 58px; border-radius: 10px; }
   .btn img { width: 44px; height: 44px; margin-top: 7px; }
   .btn.down { background: #2a2521; }
   /* Position and volume: the track sits in a tall touch area; the knob is the end of the fill. */
   .open #seek, .open #vol { display: block; position: absolute; right: 0; height: 56px; }
   .open #seek { left: 0; top: 72px; height: 50px; }
-  .open #vol { left: 244px; top: 125px; }  /* beside the buttons; below them in landscape */
+  .open #vol { left: 0; top: 186px; height: 50px; }
   .track { position: absolute; left: 66px; right: 66px; top: 25px; height: 6px; border-radius: 3px; background: #3a332d; }
-  #vol .track { left: 48px; right: 26px; }
   .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 3px; background: #1db954; }
   .knob { position: absolute; right: -11px; top: -8px; width: 22px; height: 22px; border-radius: 11px; background: #f4ecd8; }
   #pos, #len { position: absolute; top: 19px; width: 50px; font-size: 14px; line-height: 18px; color: #a89f8c; text-align: center; }
   #pos { left: 4px; }
   #len { right: 4px; }
-  #vol img { position: absolute; left: 8px; top: 13px; width: 30px; height: 30px; }
+  #vol img { position: absolute; left: 14px; top: 13px; width: 30px; height: 30px; }
   #bar { position: absolute; bottom: 0; left: 0; right: 0; height: 88px; background: #11100e;
          border-top: 1px solid #2a2521; white-space: nowrap; overflow: hidden; }
   /* A tile is its whole block, so the touch target is as big as it can be. Bar tiles share the width. */
@@ -97,16 +107,16 @@
     #card, .open #card { top: 8px; bottom: 97px; left: 404px; right: 8px; }
     #sp, .open #sp { right: auto; width: 386px; top: 88px; height: auto; bottom: 97px; }
     /* Closed, the logo fills the place of the player. */
-    #disc { left: 145px; top: 62px; width: 96px; height: 96px; }
-    #song { left: 16px; top: 172px; text-align: center; }
+    #disc { left: 49px; top: 70px; width: 96px; height: 96px; }
+    #song { left: 8px; right: auto; width: 178px; top: 178px; text-align: center; }
+    #lib { left: 193px; right: auto; top: 70px; width: 193px; height: 140px; }
+    #lib img { width: 44px; height: 44px; margin: 0 auto 12px; padding: 26px; border-radius: 48px; background: #2a2521; }
+    #lib span { display: inline; }
     .open #disc { left: 12px; }
-    .open #song { text-align: left; }
+    .open #song { left: 84px; right: 84px; width: auto; text-align: left; }
     .open #seek { top: 80px; }
-    .open #ctl { width: auto; right: 0; top: 138px; }
-    .btn { width: 104px; }
-    .open #vol { left: 0; top: 200px; height: 50px; }
-    #vol .track { left: 66px; right: 66px; }
-    #vol img { left: 14px; top: 13px; }
+    .open #ctl { top: 138px; }
+    .open #vol { top: 200px; }
     .row { width: 25%; height: 41px; }
   }
 </style>
@@ -125,16 +135,19 @@
   <div id="reading"></div>
   <div id="books"></div>
 </div>
-<div id="pick"></div>
+<div id="pick"><div id="pickhead" class="head"></div><div id="rows"></div></div>
 <div id="sp">
   <img id="disc" data-post="/open/spotify" src="/icon/spotify-big">
   <div id="song" data-post="/open/spotify">Open Spotify</div>
+  <div id="lib" data-post="play"><img src="/icon/ctl-list"><span>Playlists</span></div>
   <div id="artist"></div>
-  <div id="add" data-post="add"><img src="/icon/ctl-add"></div>
+  <div id="add" data-post="add"><img id="plus" src="/icon/ctl-add"></div>
   <div id="seek"><div id="pos"></div><div class="track"><div class="fill"><div class="knob"></div></div></div><div id="len"></div></div>
-  <div id="ctl"><div class="btn" data-post="/spotify/prev"><img src="/icon/ctl-prev"></div><div
+  <div id="ctl"><div class="btn" data-post="shuffle"><img id="mix" src="/icon/ctl-shuffle"></div><div
+    class="btn" data-post="/spotify/prev"><img src="/icon/ctl-prev"></div><div
     class="btn" data-post="/spotify/playpause"><img id="pp" src="/icon/ctl-play"></div><div
-    class="btn" data-post="/spotify/next"><img src="/icon/ctl-next"></div></div>
+    class="btn" data-post="/spotify/next"><img src="/icon/ctl-next"></div><div
+    class="btn" data-post="play"><img src="/icon/ctl-list"></div></div>
   <div id="vol"><img src="/icon/ctl-vol"><div class="track"><div class="fill"><div class="knob"></div></div></div></div>
 </div>
 <div id="bar"></div>
@@ -167,12 +180,12 @@
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
       if (x.status !== 200) put("off", "tap not sent");
-      else if (poll) { quick = 8; again(600); }  // through the website: look for the result soon
+      else if (poll) { quick = 8; again(250); }  // through the website: look for the result soon
     };
     x.send();
   }
 
-  // One tap handler for the whole page. data-post sends a POST ("add" opens the playlists), data-href opens a link (a PDF download).
+  // One tap handler for the whole page. data-post sends a POST ("add" and "play" open the playlists), data-href opens a link (a PDF download).
   var pressed = null, startX = 0, startY = 0;
   function target(el) {
     while (el && el.getAttribute) {
@@ -213,9 +226,22 @@
       if (path && path.indexOf("/chrome/") === 0) { post(page + "." + path.substring(8)); return; }
     }
     if (!el) return;
-    if (path === "add") { pick(!picking); if (picking) post("/spotify/lists"); return; }  // a playlist may be new or deleted
-    if (path && path.indexOf("/spotify/add.") === 0) { pick(false); put("artist", "Adding..."); path += "." + sp.key; }
-    if (path === "/spotify/playpause") { playing(!isPlaying); post(path); }  // the laptop confirms by long poll
+    if (path === "add" || path === "play") { pick(path); post("/spotify/lists"); return; }  // a playlist may be new or deleted
+    if (path === "close") { pick(""); return; }
+    if (path === "shuffle") {
+      shuffled(expect("shuffle", !shuffle));
+      if (spOpen) post("/spotify/shuffle." + (shuffle ? 1 : 0));  // closed, it goes along with the playlist
+      return;
+    }
+    if (path && path.indexOf("list.") === 0) path = "/spotify/" + picking + path.substring(4);
+    if (path && path.indexOf("/spotify/play.") === 0) {
+      pick("");
+      put(spOpen ? "artist" : "song", "Starting...");
+      path += shuffle ? ".1" : ".0";
+    }
+    if (path && path.indexOf("/spotify/add.") === 0) { pick(""); put("artist", "Adding..."); path += "." + sp.key; }
+    if (path === "/spotify/next" || path === "/spotify/prev") skipping();
+    if (path === "/spotify/playpause") { playing(expect("playing", !isPlaying)); post(path); }
     else if (path) post(path);
     else location.href = el.getAttribute("data-href");
   }, false);
@@ -256,21 +282,52 @@
     hold("");  // the tiles were drawn again, without the lit state
   }
 
+  // A tap shows at once. An answer that left the laptop before the tap got there does not undo it.
+  var mine = {};
+  function expect(name, value) { mine[name] = { value: value, until: new Date().getTime() + 4000 }; return value; }
+  function settle(name, value) {
+    var m = mine[name];
+    if (m && m.value !== value && new Date().getTime() < m.until) return m.value;
+    delete mine[name];
+    return value;
+  }
+  // The old song fades until the next one is there.
+  var skipped = null, skipTimer;
+  function skipping() {
+    skipped = sp && sp.key;
+    faded(true);
+    clearTimeout(skipTimer);
+    skipTimer = setTimeout(function () { faded(false); }, 4000);
+  }
+  function faded(on) {
+    if (!on) skipped = null;
+    document.getElementById("song").style.opacity = document.getElementById("artist").style.opacity = on ? .35 : 1;
+  }
+
   // Spotify panel. The body class carries the state, so one write switches the whole layout.
   var isPlaying = false;
   function playing(on) {
     isPlaying = on;
     var cls = spOpen ? (on ? "open playing" : "open") : "";
     if (document.body.className !== cls) document.body.className = cls;
-    var src = "/icon/ctl-" + (on ? "pause" : "play");
-    var pp = document.getElementById("pp");
-    if (pp.getAttribute("src") !== src) pp.setAttribute("src", src);
+    glyph("pp", on ? "pause" : "play");
+  }
+  function glyph(id, name) {
+    var el = document.getElementById(id), src = "/icon/ctl-" + name;
+    if (el.getAttribute("src") !== src) el.setAttribute("src", src);
+  }
+  var shuffle = false;
+  function shuffled(on) {
+    shuffle = on;
+    glyph("mix", on ? "shuffle-on" : "shuffle");
+    pickHead();
   }
   var spOpen = false, sp = null;
   function spotify(state, vol) {
     sp = state;
     spOpen = !!sp;
-    playing(spOpen && sp.playing);
+    playing(spOpen && settle("playing", sp.playing));
+    if (!sp || sp.key !== skipped) faded(false);
     // The cover of the song; the turning Spotify logo until it is there.
     var disc = document.getElementById("disc"), src = spOpen && sp.cover ? "/cover?v=" + sp.cover : "/icon/spotify-big";
     if (disc.getAttribute("src") !== src) {
@@ -279,27 +336,53 @@
     }
     put("song", !sp ? "Open Spotify" : escape(sp.song || (sp.playing ? "Playing" : "Paused")));
     put("artist", sp ? escape(sp.note || sp.artist) : "");
-    if (vol !== null && !volume.held) volume.show(vol / 100);
+    if (vol !== null && !volume.held) volume.show(settle("volume", vol) / 100);
     progress();
-    if (picking) pick(spOpen);
+    if (sp) {
+      shuffled(settle("shuffle", sp.shuffle));
+      glyph("plus", sp.saved.length ? "done" : "add");  // a tick for a song that is in a playlist already
+      document.getElementById("add").className = sp.saved.length ? "saved" : "";
+    }
+    if (picking === "add" && !sp) pick("");
+    pickHead();
+    ticks();
   }
 
-  // The playlists the song can go to.
-  var picking = false, drawnPick = "";
-  function pick(on) {
-    picking = on;
-    document.getElementById("add").className = on ? "on" : "";
-    document.getElementById("pick").style.display = on ? "block" : "none";
-    if (!on) return;
-    var html = '<div class="head"><div class="close" data-post="add">Close</div>Add ' + escape(sp.song) + " to</div>", lists = sp.lists;
-    if (!lists) html += "<p>Spotify is not connected. Open 127.0.0.1:8765/spotify/login on the laptop.</p>";
+  // The playlists: "add" puts the song into the one that is tapped, "play" starts it, "" closes the list.
+  // The rows are drawn once, when the playlists change. Opening, ticks and shuffle touch only what differs:
+  // drawing them again takes the tablet a second and loads the covers again.
+  var picking = "", lists = null, covers = "", drawnRows = "", drawnHead = "";
+  function pick(what) {
+    picking = what;
+    pickHead();
+    var el = document.getElementById("pick");
+    el.className = what;
+    el.scrollTop = 0;
+    el.style.visibility = what ? "visible" : "hidden";
+  }
+  function pickHead() {
+    if (!picking) return;
+    var html = '<div class="close" data-post="close">Close</div>' +
+               (picking === "add" ? "Add " + escape(sp.song) + " to" : '<div class="close shuffle' + (shuffle ? " on" : "") +
+                '" data-post="shuffle"><img src="/icon/ctl-shuffle' + (shuffle ? "-on" : "") + '">Shuffle</div>Play a playlist');
+    if (html !== drawnHead) { drawnHead = html; put("pickhead", html); }
+  }
+  function pickRows() {
+    var html = lists ? "" : "<p>Spotify is not connected. Open 127.0.0.1:8765/spotify/login on the laptop.</p>";
     // The covers are one picture, 32px for each playlist.
-    var sheet = sp.covers ? "background-image:url(/icon/lists?v=" + sp.covers + ");background-position:0 " : "";
+    var sheet = covers ? "background-image:url(/icon/lists?v=" + covers + ");background-position:0 " : "";
     for (var i = 0; lists && i < lists.length; i++) {
-      html += '<div class="row" data-post="/spotify/add.' + escape(lists[i].id) + '"><i style="' +
+      html += '<div class="row" data-post="list.' + escape(lists[i].id) + '"><b></b><i style="' +
               (sheet && sheet + -32 * i + "px") + '"></i>' + escape(lists[i].name) + "</div>";
     }
-    if (html !== drawnPick) { drawnPick = html; put("pick", html); }  // a finger may be on it
+    if (html !== drawnRows) { drawnRows = html; put("rows", html); }
+  }
+  function ticks() {
+    var rows = document.getElementById("rows").childNodes;
+    for (var i = 0; sp && lists && i < rows.length; i++) {
+      var cls = sp.saved.indexOf(lists[i].id) >= 0 ? "row has" : "row";
+      if (rows[i].className !== cls && rows[i] !== pressed) rows[i].className = cls;
+    }
   }
 
   // A slider: the finger sets a value from 0 to 1. moved() gets each one, sent() the last one on lift.
@@ -320,7 +403,7 @@
     return me;
   }
   var lastSent = 0;
-  function sendVolume(v) { post("/volume/" + Math.round(v * 100)); }
+  function sendVolume(v) { post("/volume/" + expect("volume", Math.round(v * 100))); }
   var volume = slider("vol", function (v) {
     var now = new Date().getTime();
     if (!poll && now - lastSent > 200) { lastSent = now; sendVolume(v); }  // through the website only the last one goes out
@@ -351,6 +434,9 @@
   var drawnBar = "";
   function show(s) {
     put("notes", escape(s.notes));
+    lists = s.lists;
+    covers = s.covers;
+    pickRows();
     spotify(s.spotify, s.volume);
     var tiles = JSON.stringify([s.tiles, s.profiles, s.v]);
     if (tiles !== drawnBar) { drawnBar = tiles; bar(s); }  // not on every song or volume change
@@ -393,7 +479,7 @@
       if (s.sig !== sig) { sig = s.sig; show(s); }
       put("off", s.off ? "laptop is off or asleep" : "");
       poll = s.poll || 0;
-      again(!poll ? 100 : quick-- > 0 ? 1000 : poll);
+      again(!poll ? 100 : quick-- > 0 ? 500 : poll);
     };
     x.send();
   }
