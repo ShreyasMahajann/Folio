@@ -50,10 +50,11 @@ def forever(name, work):
 
 
 def start(uri, state, files, act):
-    """state() is what the board shows, files(state) gives (path, type, bytes), act(path, query) does a command."""
+    """state() is what the board shows, files(state) gives (path, type, bytes), act(path) does a command."""
     if pymongo is None:
         raise RuntimeError("pymongo is missing: pip install \"pymongo[srv]\"")
     db = pymongo.MongoClient(uri, serverSelectionTimeoutMS=8000, connect=False)["website"]
+    tapped = threading.Event()  # sends the result of a tap at once, not at the next look
 
     def push():
         sent_files, sent, beat = {}, "", 0.0
@@ -70,7 +71,9 @@ def start(uri, state, files, act):
             if sig != sent or time.time() - beat > HEARTBEAT:
                 db.board.replace_one({"_id": "state"}, {"json": text, "sig": sig, "seen": now_utc()}, upsert=True)
                 sent, beat = sig, time.time()
-            time.sleep(1)
+            if tapped.wait(1):
+                tapped.clear()
+                time.sleep(.3)  # Spotify needs a moment to change its song
 
     def listen():
         with db.board_commands.watch([{"$match": {"operationType": "insert"}}]) as changes:
@@ -78,9 +81,10 @@ def start(uri, state, files, act):
                 c = change["fullDocument"]
                 if fresh(c["at"], now_utc()):
                     try:
-                        act(c["path"], "gmail" if c.get("gmail") else "")
+                        act(c["path"])
                     except Exception as e:  # one bad command must not stop the next
                         print("command %s: %s" % (c["path"], e), flush=True)
+                    tapped.set()
 
     forever("push", push)
     forever("listen", listen)
