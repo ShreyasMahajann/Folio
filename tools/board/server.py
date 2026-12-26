@@ -233,16 +233,23 @@ def resized(path, size=ICON):
     return out.getvalue()
 
 
-# Player buttons as polygons on a unit square: play, pause, next and previous track, add to a playlist, volume.
+# Player buttons as polygons on a unit square. "-on" is the same button in green: switched on.
 GLYPHS = {
     "play": [[(.3, .2), (.3, .8), (.8, .5)]],
     "pause": [[(.27, .22), (.43, .22), (.43, .78), (.27, .78)], [(.57, .22), (.73, .22), (.73, .78), (.57, .78)]],
     "next": [[(.22, .22), (.22, .78), (.62, .5)], [(.64, .22), (.76, .22), (.76, .78), (.64, .78)]],
     "prev": [[(.78, .22), (.78, .78), (.38, .5)], [(.24, .22), (.36, .22), (.36, .78), (.24, .78)]],
     "add": [[(.46, .24), (.54, .24), (.54, .76), (.46, .76)], [(.24, .46), (.76, .46), (.76, .54), (.24, .54)]],
+    "done": [[(.2, .52), (.28, .44), (.43, .58), (.72, .28), (.8, .36), (.43, .74)]],
+    "list": [[(.16, .24), (.84, .24), (.84, .32), (.16, .32)], [(.16, .45), (.84, .45), (.84, .53), (.16, .53)],
+             [(.16, .66), (.5, .66), (.5, .74), (.16, .74)], [(.6, .58), (.6, .86), (.84, .72)]],
+    "shuffle": [[(.14, .28), (.33, .28), (.62, .64), (.72, .64), (.72, .72), (.58, .72), (.29, .36), (.14, .36)],
+                [(.14, .64), (.29, .64), (.58, .28), (.72, .28), (.72, .36), (.62, .36), (.33, .72), (.14, .72)],
+                [(.7, .2), (.7, .44), (.87, .32)], [(.7, .56), (.7, .8), (.87, .68)]],
     "vol": [[(.2, .38), (.36, .38), (.56, .2), (.56, .8), (.36, .62), (.2, .62)],
             [(.66, .34), (.72, .34), (.72, .66), (.66, .66)]],
 }
+GLYPHS["shuffle-on"] = GLYPHS["shuffle"]
 
 
 def glyph(kind, size=44):
@@ -252,7 +259,7 @@ def glyph(kind, size=44):
     im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     for shape in GLYPHS[kind]:
-        d.polygon([(x * big, y * big) for x, y in shape], fill="#f4ecd8")
+        d.polygon([(x * big, y * big) for x, y in shape], fill="#1db954" if kind.endswith("-on") else "#f4ecd8")
     out = io.BytesIO()
     im.resize((size, size), Image.LANCZOS).save(out, "PNG")
     return out.getvalue()
@@ -333,9 +340,9 @@ def spotify_state():
         artist, _, song = title.partition(" - ")
         _last_track[:] = [song or artist, artist if song else ""]
     want_cover(_last_track[0])
-    lists = playlists.lists()
     return {"playing": playing, "song": _last_track[0], "artist": _last_track[1], "cover": _cover["sig"],
-            "key": song_key(), "clock": _clock["now"], "lists": lists, "covers": list_covers(lists),
+            "key": song_key(), "clock": _clock["now"], "shuffle": _clock["shuffle"],
+            "saved": playlists.saved_in(song_key(), _last_track[0], playing),
             "note": _note["text"] if time.time() < _note["until"] else ""}
 
 
@@ -385,6 +392,12 @@ def song_key():
 
 
 _note = {"text": "", "until": 0.0}  # the result of adding a song, shown for a moment
+
+
+def play_list(list_id, shuffle):
+    _note.update(text="Starting...", until=time.time() + 40)
+    text = playlists.play(list_id, shuffle, lambda: os.startfile("spotify:"))
+    _note.update(text=text, until=time.time() + 10)
 
 
 def add_song(list_id):
@@ -479,27 +492,32 @@ def powershell(script):
 
 
 # Stays open, because starting PowerShell takes a second. For each line it reads it answers with one:
-# playing (1 or 0), position, length and the time of that position, in ms. A number in the line it
-# reads is a position to jump to first. It ends with the server, when its input closes.
+# playing (1 or 0), position, length and the time of that position, in ms, and shuffle (1 or 0). A number
+# in the line it reads is a position to jump to first, "shuffle 1" or "shuffle 0" a switch. It ends with the server, when its input closes.
 CLOCK_SCRIPT = MEDIA_SCRIPT + r"""
 while ($null -ne ($line = [Console]::In.ReadLine())) {
     $answer = ''
     try {
         $session = Spotify
         if ($session) {
-            if ($line) {
+            if ($line -match '^shuffle (.)$') {
+                [void](Wait ($session.TryChangeShuffleActiveAsync($Matches[1] -eq '1')) ([bool]))
+                Start-Sleep -Milliseconds 100
+            } elseif ($line) {
                 [void](Wait ($session.TryChangePlaybackPositionAsync([long]$line * 10000)) ([bool]))
-                Start-Sleep -Milliseconds 300
+                Start-Sleep -Milliseconds 100
             }
             $t = $session.GetTimelineProperties()
-            $answer = '{0} {1} {2} {3}' -f [int]($session.GetPlaybackInfo().PlaybackStatus -eq 'Playing'),
-                [long]$t.Position.TotalMilliseconds, [long]$t.EndTime.TotalMilliseconds, $t.LastUpdatedTime.ToUnixTimeMilliseconds()
+            $info = $session.GetPlaybackInfo()
+            $answer = '{0} {1} {2} {3} {4}' -f [int]($info.PlaybackStatus -eq 'Playing'),
+                [long]$t.Position.TotalMilliseconds, [long]$t.EndTime.TotalMilliseconds, $t.LastUpdatedTime.ToUnixTimeMilliseconds(),
+                [int]($info.IsShuffleActive -eq $true)
         }
     } catch { }
     [Console]::Out.WriteLine($answer)
 }
 """
-_clock = {"now": None, "process": None}
+_clock = {"now": None, "shuffle": False, "process": None}
 _clock_lock = threading.Lock()
 
 
@@ -519,8 +537,8 @@ def steady(old, answer):
     return new
 
 
-def song_clock(seek=""):
-    """Reads the position of the song, after a jump to `seek` ms when given."""
+def song_clock(command=""):
+    """Reads the position of the song and shuffle, after a command of CLOCK_SCRIPT when given."""
     with _clock_lock:
         p = _clock["process"]
         if p is None or p.poll() is not None:
@@ -528,9 +546,10 @@ def song_clock(seek=""):
                 powershell(CLOCK_SCRIPT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
-            p.stdin.write("%s\n" % seek)
+            p.stdin.write("%s\n" % command)
             p.stdin.flush()
-            _clock["now"] = steady(_clock["now"], p.stdout.readline())
+            answer, _, shuffle = p.stdout.readline().strip().rpartition(" ")
+            _clock.update(now=steady(_clock["now"], answer), shuffle=shuffle == "1")
         except OSError:  # it ended; the next call starts another
             _clock["now"] = None
 
@@ -539,7 +558,7 @@ def follow_song():
     while True:
         if spotify_window()[0]:
             song_clock()
-        time.sleep(1)
+        time.sleep(.5)
 
 
 APPCOMMANDS = {"playpause": 14, "next": 11, "prev": 12}
@@ -609,11 +628,14 @@ def state():
         notes = "Write notes in tools/board/notes.md"
     books = sorted(f for f in os.listdir(BOOKS) if f.lower().endswith(".pdf")) if os.path.isdir(BOOKS) else []
     spotify = spotify_state()
+    lists = playlists.lists()
     return {
         "notes": notes,
         "books": books,
         "tiles": [{"id": i, "name": name} for i, (name, _) in GOOGLE.items()],
         "spotify": spotify,
+        "lists": lists,
+        "covers": list_covers(lists),
         "volume": volume() if spotify else None,
         "profiles": chrome_profiles(),
         "v": STARTED,  # icon URLs carry this, so a new server run beats the tablet's image cache
@@ -653,6 +675,10 @@ def act(path):
     elif path.startswith("/spotify/seek.") and name[5:].isdigit():
         if _clock["now"]:  # a jump past the end would skip to the next song
             song_clock(max(0, min(int(name[5:]), _clock["now"]["len"] - 1000)))
+    elif path in ("/spotify/shuffle.0", "/spotify/shuffle.1"):
+        song_clock(name.replace(".", " "))
+    elif path.startswith("/spotify/play.") and name[-2:] in (".0", ".1"):
+        threading.Thread(target=play_list, args=(name[5:-2], name.endswith("1")), daemon=True).start()
     elif path == "/spotify/lists":
         playlists.refresh()
     elif path.startswith("/spotify/add.") and name.count(".") == 2:
@@ -799,7 +825,7 @@ if __name__ == "__main__":
             assert title and (jpeg is None or jpeg[:2] == b"\xff\xd8"), title
         assert len(list(board_files(s))) > len(GLYPHS)
         for bad in ("/open/nothing", "/chrome/../x", "/else", "/open/meet.nobody", "/open/nothing.Default",
-                    "/spotify/seek.x", "/spotify/add.liked"):
+                    "/spotify/seek.x", "/spotify/add.liked", "/spotify/shuffle.2", "/spotify/play.liked"):
             assert not act(bad), bad
         v = volume()
         assert v is None or (0 <= v <= 100 and volume(v) == v), v  # setting the same level changes nothing

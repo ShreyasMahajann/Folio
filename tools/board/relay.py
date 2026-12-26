@@ -57,7 +57,7 @@ def start(uri, state, files, act):
     tapped = threading.Event()  # sends the result of a tap at once, not at the next look
 
     def push():
-        sent_files, sent, beat = {}, "", 0.0
+        sent_files, sent, beat, busy = {}, "", 0.0, 0.0
         while True:
             s = state()
             s["books"] = []  # a book is too large for the website; those stay on the local network
@@ -71,9 +71,9 @@ def start(uri, state, files, act):
             if sig != sent or time.time() - beat > HEARTBEAT:
                 db.board.replace_one({"_id": "state"}, {"json": text, "sig": sig, "seen": now_utc()}, upsert=True)
                 sent, beat = sig, time.time()
-            if tapped.wait(1):
+            if tapped.wait(.25 if time.time() < busy else 1):
                 tapped.clear()
-                time.sleep(.3)  # Spotify needs a moment to change its song
+                busy = time.time() + 2  # Spotify needs a moment to change its song: look more often
 
     def listen():
         with db.board_commands.watch([{"$match": {"operationType": "insert"}}]) as changes:
