@@ -35,8 +35,9 @@
   #pick .head { height: 46px; padding: 0 16px; line-height: 46px; color: #a89f8c; }
   #pick .close { float: right; margin: 0 -16px 0 12px; padding: 0 20px; color: #f4ecd8; }
   #pick .close.down { background: #2a2521; }
-  .row { float: left; width: 50%; height: 42px; padding: 0 12px 0 16px; line-height: 41px; border-top: 1px solid #2a2521;
+  .row { float: left; width: 50%; height: 42px; padding: 0 8px; line-height: 41px; border-top: 1px solid #2a2521;
          -webkit-box-sizing: border-box; box-sizing: border-box; }
+  .row i { float: left; width: 32px; height: 32px; margin: 4px 10px 0 0; border-radius: 4px; background: #2a2521 no-repeat; }
   #pick p { margin: 0; padding: 4px 16px; font-size: 16px; line-height: 1.4; color: #a89f8c; }
   #books { padding: 0 16px 12px; font-size: 15px; }
   #books a { color: #8fc1e3; text-decoration: none; display: block; padding: 3px 0; }
@@ -212,7 +213,7 @@
       if (path && path.indexOf("/chrome/") === 0) { post(page + "." + path.substring(8)); return; }
     }
     if (!el) return;
-    if (path === "add") { pick(!picking); return; }
+    if (path === "add") { pick(!picking); if (picking) post("/spotify/lists"); return; }  // a playlist may be new or deleted
     if (path && path.indexOf("/spotify/add.") === 0) { pick(false); put("artist", "Adding..."); path += "." + sp.key; }
     if (path === "/spotify/playpause") { playing(!isPlaying); post(path); }  // the laptop confirms by long poll
     else if (path) post(path);
@@ -292,8 +293,11 @@
     if (!on) return;
     var html = '<div class="head"><div class="close" data-post="add">Close</div>Add ' + escape(sp.song) + " to</div>", lists = sp.lists;
     if (!lists) html += "<p>Spotify is not connected. Open 127.0.0.1:8765/spotify/login on the laptop.</p>";
+    // The covers are one picture, 32px for each playlist.
+    var sheet = sp.covers ? "background-image:url(/icon/lists?v=" + sp.covers + ");background-position:0 " : "";
     for (var i = 0; lists && i < lists.length; i++) {
-      html += '<div class="row" data-post="/spotify/add.' + escape(lists[i].id) + '">' + escape(lists[i].name) + "</div>";
+      html += '<div class="row" data-post="/spotify/add.' + escape(lists[i].id) + '"><i style="' +
+              (sheet && sheet + -32 * i + "px") + '"></i>' + escape(lists[i].name) + "</div>";
     }
     if (html !== drawnPick) { drawnPick = html; put("pick", html); }  // a finger may be on it
   }

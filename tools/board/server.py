@@ -38,6 +38,7 @@ STARTED = int(time.time())
 WEBSITE_ENV = os.environ.get("BOARD_WEBSITE_ENV", os.path.join(HERE, "..", "..", "..", "Website", ".env"))
 DISC = 96  # the Spotify logo that turns in the player
 COVER = 192  # the cover of the song: sharp on the website too
+LIST_COVER = 32  # a playlist in the list, 1:1 (board.html)
 ICON = 56  # pixels, drawn 1:1 on the tablet (board.html shows them at 56 CSS px)
 FONT = r"C:\Windows\Fonts\arialbd.ttf"
 VSCODE = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Programs\Microsoft VS Code\Code.exe")
@@ -175,6 +176,8 @@ def icon(name):
     if name in _icons:
         return _icons[name]
     data = None
+    if name == "lists":
+        return _sheet["png"]
     if name.startswith("profile:"):
         path = os.path.join(CHROME_DATA, name[8:], "Google Profile Picture.png")
         data = resized(path) if os.path.isfile(path) else drawn("#5a4f44", name[8:9])
@@ -330,9 +333,50 @@ def spotify_state():
         artist, _, song = title.partition(" - ")
         _last_track[:] = [song or artist, artist if song else ""]
     want_cover(_last_track[0])
+    lists = playlists.lists()
     return {"playing": playing, "song": _last_track[0], "artist": _last_track[1], "cover": _cover["sig"],
-            "key": song_key(), "clock": _clock["now"], "lists": playlists.lists(),
+            "key": song_key(), "clock": _clock["now"], "lists": lists, "covers": list_covers(lists),
             "note": _note["text"] if time.time() < _note["until"] else ""}
+
+
+_sheet = {"of": None, "sig": "", "png": None}
+
+
+def list_covers(lists):
+    """Draws the covers of the playlists below each other in one picture: the tablet then loads one
+    file and not one for each playlist. Returns its signature, "" when there is no picture."""
+    if lists is not _sheet["of"]:  # playlists.py makes a new list when it has read them again
+        png = None
+        if lists and Image is not None:
+            sheet = Image.new("RGB", (LIST_COVER, LIST_COVER * len(lists)))
+            for i, p in enumerate(lists):
+                sheet.paste(list_cover(p), (0, i * LIST_COVER))
+            out = io.BytesIO()
+            sheet.save(out, "PNG")
+            png = out.getvalue()
+        _sheet.update(of=lists, png=png, sig=hashlib.md5(png).hexdigest()[:8] if png else "")
+    return _sheet["sig"]
+
+
+def list_cover(p):
+    """The cover of one playlist; a heart for Liked Songs and a letter where Spotify has no picture."""
+    try:
+        im = Image.open(io.BytesIO(playlists.cover(p["id"]) or b"")).convert("RGB")
+    except (OSError, ValueError):
+        im = Image.new("RGB", (128, 128), "#5038a0" if p["id"] == playlists.LIKED else "#3a332d")
+        d = ImageDraw.Draw(im)
+        if p["id"] == playlists.LIKED:
+            d.ellipse([30, 36, 66, 72], fill="#ffffff")
+            d.ellipse([62, 36, 98, 72], fill="#ffffff")
+            d.polygon([(34, 65), (64, 100), (94, 65), (64, 50)], fill="#ffffff")
+        else:
+            try:
+                font = ImageFont.truetype(FONT, 72)
+            except OSError:
+                font = ImageFont.load_default()
+            letter = next((c for c in p["name"] if c.isalnum()), "#").upper()
+            d.text((64, 64), letter, font=font, fill="#f4ecd8", anchor="mm")
+    return im.resize((LIST_COVER, LIST_COVER), Image.LANCZOS)
 
 
 def song_key():
@@ -609,6 +653,8 @@ def act(path):
     elif path.startswith("/spotify/seek.") and name[5:].isdigit():
         if _clock["now"]:  # a jump past the end would skip to the next song
             song_clock(max(0, min(int(name[5:]), _clock["now"]["len"] - 1000)))
+    elif path == "/spotify/lists":
+        playlists.refresh()
     elif path.startswith("/spotify/add.") and name.count(".") == 2:
         _, list_id, key = name.split(".")
         if key != song_key():
@@ -634,7 +680,7 @@ def act(path):
 def board_files(s):
     """Everything the page loads besides the state, for the website."""
     yield "/", "text/html; charset=utf-8", open(os.path.join(HERE, "board.html"), "rb").read()
-    names = ["spotify-big"] + ["ctl-" + g for g in GLYPHS]
+    names = ["spotify-big", "lists"] + ["ctl-" + g for g in GLYPHS]
     names += [t["id"] for t in s["tiles"]] + ["profile:" + p["dir"] for p in s["profiles"]]
     for name in names:
         data = icon(name)
@@ -744,6 +790,10 @@ if __name__ == "__main__":
         for g in GLYPHS:
             assert icon("ctl-" + g), g
         assert icon("spotify-big")
+        old = _sheet["of"]
+        assert list_covers([{"id": playlists.LIKED, "name": "x"}, {"id": "no", "name": "\u2764"}]) or Image is None
+        assert Image is None or Image.open(io.BytesIO(icon("lists"))).size == (LIST_COVER, 2 * LIST_COVER)
+        list_covers(old)
         if s["spotify"] and s["spotify"]["song"]:
             title, jpeg = read_cover()
             assert title and (jpeg is None or jpeg[:2] == b"\xff\xd8"), title

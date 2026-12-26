@@ -22,12 +22,13 @@ REDIRECT = "http://127.0.0.1:%s/spotify/callback" % os.environ.get("BOARD_PORT",
 SCOPES = ("user-read-currently-playing playlist-read-private playlist-read-collaborative "
           "playlist-modify-private playlist-modify-public user-library-read user-library-modify")
 LIKED = "liked"
-KEEP = 600  # seconds until the list of playlists is read again
+KEEP = 120  # seconds until the list of playlists is read again; opening it on the board does so at once
 
 _lock = threading.Lock()
 _pending = {}  # state of a started login: (client id, verifier)
 _access = ["", 0.0]  # access token and when it ends
 _lists = {"at": 0.0, "found": None}  # None: not signed in
+_covers = {}  # playlist id: (address, picture)
 
 
 def _saved():
@@ -111,14 +112,35 @@ def _pages(path):
 def _read_lists():
     try:
         me = _call("GET", "/me")["id"]
-        own = [{"id": p["id"], "name": p["name"]} for p in _pages("/me/playlists")
-               if p and (p["owner"]["id"] == me or p["collaborative"])]
-        _lists["found"] = [{"id": LIKED, "name": "Liked Songs"}] + own
+        own = [p for p in _pages("/me/playlists") if p and (p["owner"]["id"] == me or p["collaborative"])]
+        found = [{"id": LIKED, "name": "Liked Songs"}] + [{"id": p["id"], "name": p["name"]} for p in own]
+        _lists["found"] = _lists["found"] or found  # the first time the names show before the covers are there
+        for p in own:
+            _read_cover(p["id"], p.get("images"))
+        _lists["found"] = list(found)  # a new list: server.py then draws the covers again
     except urllib.error.HTTPError as e:
         if e.code in (400, 401):  # the login ended or was taken back
             _lists["found"] = None
     except (OSError, KeyError, TypeError, ValueError):
         pass  # offline: the last list stays
+
+
+def _read_cover(list_id, images):
+    """Keeps the smallest picture of a playlist; asks again only when its address changed."""
+    url = images[-1]["url"] if images else ""
+    if not url.startswith("https://"):
+        _covers.pop(list_id, None)
+    elif _covers.get(list_id, ("",))[0] != url:
+        try:
+            with urllib.request.urlopen(url, timeout=10) as r:
+                _covers[list_id] = (url, r.read(5_000_000))
+        except OSError:
+            pass  # the next reading tries again
+
+
+def cover(list_id):
+    """The picture of a playlist as Spotify sent it, or None."""
+    return _covers.get(list_id, (None, None))[1]
 
 
 def lists():
@@ -127,6 +149,12 @@ def lists():
         _lists["at"] = time.time()
         threading.Thread(target=_read_lists, daemon=True).start()
     return _lists["found"]
+
+
+def refresh():
+    """Reads the playlists again, so one that was deleted in Spotify goes away."""
+    _lists["at"] = 0.0
+    lists()
 
 
 def add(list_id, song):
@@ -178,8 +206,17 @@ if __name__ == "__main__":
             second = "offset=50" in path
             return {"total": 60, "items": [{"item": {"uri": "spotify:track:1" if second and "full" in path else "x"}}, {"item": None}]}
 
+    first = []
+    _read_cover = lambda *a: first.append(_lists["found"])
     _read_lists()
+    assert first and first[0] == _lists["found"] and first[0] is not _lists["found"]
     assert [p["id"] for p in _lists["found"]] == [LIKED, "a"], _lists
+    _saved = lambda: {"refresh_token": "x"}
+    _lists.update(at=time.time(), found=[{"id": "deleted", "name": "Deleted"}])
+    assert lists()[0]["id"] == "deleted"
+    refresh()
+    time.sleep(.5)  # it reads in a thread
+    assert [p["id"] for p in lists()] == [LIKED, "a"], _lists
     _lists["found"].append({"id": "full", "name": "Full"})
     assert add("a", "song") == "Added to Mine" and calls[-1] == ("POST", "/playlists/a/items", {"uris": ["spotify:track:1"]})
     assert add(LIKED, "Song") == "Added to Liked Songs" and calls[-1][0] == "PUT"
