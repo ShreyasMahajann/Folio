@@ -22,6 +22,7 @@ import uuid
 import winreg
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+import playlists
 import relay
 
 try:
@@ -43,16 +44,21 @@ VSCODE = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Programs\Microsoft V
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 CHROME_DATA = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\User Data")
 
-# Tiles in the bottom bar. "open" is a file or URI the laptop starts, "run" a command line,
-# "title" a word in the window title to look for when the program reuses a window it already has.
-TILES = [
-    # Gmail opens nothing by itself: the page holds it like a Ctrl key, and the next profile tapped
-    # opens Gmail in that Chrome profile.
-    {"id": "gmail", "name": "Gmail"},
-    {"id": "notes", "name": "Notes", "run": [VSCODE, NOTES], "title": "notes.md"},
-    # Not a tile on the page: the Spotify panel under the notes opens it.
-    {"id": "spotify", "name": "Spotify", "open": "spotify:", "title": "Spotify"},
-]
+# Google pages that open in a chosen Chrome profile. Their tiles open nothing by themselves: the page
+# holds them like a Ctrl key, and the next profile tapped sends "/open/<id>.<profile>". The website
+# passes that form on, so a new page here needs no change there.
+GOOGLE = {
+    "gmail": ("Gmail", "https://mail.google.com/"),
+    "meet": ("Meet", "https://meet.google.com/"),
+    "youtube": ("YouTube", "https://www.youtube.com/"),  # the last one is right of the clock
+}
+
+# What a tap on the notes and on the Spotify picture opens. "open" is a file or URI the laptop starts, "run" a
+# command line, "title" a word in the window title to look for when the program reuses a window it already has.
+PROGRAMS = {
+    "notes": {"run": [VSCODE, NOTES], "title": "notes.md"},
+    "spotify": {"open": "spotify:", "title": "Spotify"},
+}
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
@@ -177,30 +183,28 @@ def icon(name):
         data = resized(SPOTIFY_LOGO, size) if SPOTIFY_LOGO else drawn("#1db954", "S", "#000000", size)
     elif name.startswith("ctl-"):
         data = glyph(name[4:])
-    elif name == "gmail":
-        logo = gmail_logo()
+    elif name in GOOGLE:
+        logo = google_logo(name)
         data = on_white(logo) if logo else drawn("#ffffff", "M", "#ea4335")
-    elif name == "notes":
-        data = drawn("#f4ecd8", "md", "#3b2f2f")
     if data:
         _icons[name] = data
     return data
 
 
-GMAIL_LOGO = os.path.join(HERE, "gmail.png")  # Google's logo, downloaded once, kept out of git
-
-
-def gmail_logo():
-    """Path of the Gmail logo, fetched from Google's static host the first time; None when offline."""
-    if not os.path.isfile(GMAIL_LOGO):
+def google_logo(name):
+    """Path of a GOOGLE logo, fetched from Google's static host the first time and kept out of git;
+    None when offline."""
+    path = os.path.join(HERE, name + ".png")
+    if not os.path.isfile(path):
         try:
-            url = "https://www.gstatic.com/images/branding/product/2x/gmail_2020q4_48dp.png"
+            file = name if name == "youtube" else name + "_2020q4"
+            url = "https://www.gstatic.com/images/branding/product/2x/%s_48dp.png" % file
             data = urllib.request.urlopen(url, timeout=5).read()
         except OSError:
             return None
-        with open(GMAIL_LOGO, "wb") as f:
+        with open(path, "wb") as f:
             f.write(data)
-    return GMAIL_LOGO
+    return path
 
 
 def on_white(path):
@@ -226,12 +230,15 @@ def resized(path, size=ICON):
     return out.getvalue()
 
 
-# Player buttons as polygons on a unit square: play, pause, previous and next track.
+# Player buttons as polygons on a unit square: play, pause, next and previous track, add to a playlist, volume.
 GLYPHS = {
     "play": [[(.3, .2), (.3, .8), (.8, .5)]],
     "pause": [[(.27, .22), (.43, .22), (.43, .78), (.27, .78)], [(.57, .22), (.73, .22), (.73, .78), (.57, .78)]],
     "next": [[(.22, .22), (.22, .78), (.62, .5)], [(.64, .22), (.76, .22), (.76, .78), (.64, .78)]],
     "prev": [[(.78, .22), (.78, .78), (.38, .5)], [(.24, .22), (.36, .22), (.36, .78), (.24, .78)]],
+    "add": [[(.46, .24), (.54, .24), (.54, .76), (.46, .76)], [(.24, .46), (.76, .46), (.76, .54), (.24, .54)]],
+    "vol": [[(.2, .38), (.36, .38), (.56, .2), (.56, .8), (.36, .62), (.2, .62)],
+            [(.66, .34), (.72, .34), (.72, .66), (.66, .66)]],
 }
 
 
@@ -323,12 +330,27 @@ def spotify_state():
         artist, _, song = title.partition(" - ")
         _last_track[:] = [song or artist, artist if song else ""]
     want_cover(_last_track[0])
-    return {"playing": playing, "song": _last_track[0], "artist": _last_track[1], "cover": _cover["sig"]}
+    return {"playing": playing, "song": _last_track[0], "artist": _last_track[1], "cover": _cover["sig"],
+            "key": song_key(), "clock": _clock["now"], "lists": playlists.lists(),
+            "note": _note["text"] if time.time() < _note["until"] else ""}
 
 
-# Windows knows the cover of the song that plays (it shows it in the volume flyout). PowerShell can
-# ask for it without another Python package. Prints the title, then the picture as base64.
-COVER_SCRIPT = r"""
+def song_key():
+    """Goes with a tap on a playlist, so a tap that arrives after the song ended adds nothing."""
+    return hashlib.md5("\n".join(_last_track).encode("utf-8")).hexdigest()[:8]
+
+
+_note = {"text": "", "until": 0.0}  # the result of adding a song, shown for a moment
+
+
+def add_song(list_id):
+    text = playlists.add(list_id, _last_track[0])
+    _note.update(text=text, until=time.time() + 10)
+
+
+# Windows knows the song that plays (it shows it in the volume flyout). PowerShell can ask for it
+# without another Python package.
+MEDIA_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -341,10 +363,15 @@ function Wait($operation, $type) {
     $task.Result
 }
 [void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+$manager = Wait ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+function Spotify { $manager.GetSessions() | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1 }
+"""
+
+# Prints the title, then the picture as base64.
+COVER_SCRIPT = MEDIA_SCRIPT + r"""
 [void][Windows.Storage.Streams.IInputStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
 [void][Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
-$manager = Wait ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-$session = $manager.GetSessions() | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1
+$session = Spotify
 if ($session) {
     $song = Wait ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
     $song.Title
@@ -384,9 +411,8 @@ def find_cover(song):
 
 def read_cover():
     """(title, JPEG) of the song that Spotify plays now; the JPEG is None when there is none."""
-    code = base64.b64encode(COVER_SCRIPT.encode("utf-16-le")).decode()
     try:
-        out = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", code],
+        out = subprocess.run(powershell(COVER_SCRIPT),
                              capture_output=True, stdin=subprocess.DEVNULL, timeout=20,
                              creationflags=subprocess.CREATE_NO_WINDOW).stdout.decode("utf-8", "replace")
         lines = out.lstrip("\ufeff").splitlines()
@@ -401,6 +427,75 @@ def read_cover():
         return lines[0], jpeg.getvalue()
     except (OSError, ValueError, subprocess.SubprocessError):
         return "", None
+
+
+def powershell(script):
+    code = base64.b64encode(script.encode("utf-16-le")).decode()
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", code]
+
+
+# Stays open, because starting PowerShell takes a second. For each line it reads it answers with one:
+# playing (1 or 0), position, length and the time of that position, in ms. A number in the line it
+# reads is a position to jump to first. It ends with the server, when its input closes.
+CLOCK_SCRIPT = MEDIA_SCRIPT + r"""
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+    $answer = ''
+    try {
+        $session = Spotify
+        if ($session) {
+            if ($line) {
+                [void](Wait ($session.TryChangePlaybackPositionAsync([long]$line * 10000)) ([bool]))
+                Start-Sleep -Milliseconds 300
+            }
+            $t = $session.GetTimelineProperties()
+            $answer = '{0} {1} {2} {3}' -f [int]($session.GetPlaybackInfo().PlaybackStatus -eq 'Playing'),
+                [long]$t.Position.TotalMilliseconds, [long]$t.EndTime.TotalMilliseconds, $t.LastUpdatedTime.ToUnixTimeMilliseconds()
+        }
+    } catch { }
+    [Console]::Out.WriteLine($answer)
+}
+"""
+_clock = {"now": None, "process": None}
+_clock_lock = threading.Lock()
+
+
+def steady(old, answer):
+    """The song's clock {run, pos, len, at} from a line of CLOCK_SCRIPT; None when there is no song.
+    While it plays the page counts on by itself, so the old clock stays unless the song jumped:
+    a new one every second would go to the tablet every second."""
+    try:
+        run, pos, length, at = map(int, answer.split())
+    except ValueError:
+        return None
+    if length <= 0:
+        return None
+    new = {"run": bool(run), "pos": pos, "len": length, "at": at if run else 0}
+    if old and run and old["run"] and old["len"] == length and abs((at - pos) - (old["at"] - old["pos"])) < 1500:
+        return old
+    return new
+
+
+def song_clock(seek=""):
+    """Reads the position of the song, after a jump to `seek` ms when given."""
+    with _clock_lock:
+        p = _clock["process"]
+        if p is None or p.poll() is not None:
+            p = _clock["process"] = subprocess.Popen(
+                powershell(CLOCK_SCRIPT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            p.stdin.write("%s\n" % seek)
+            p.stdin.flush()
+            _clock["now"] = steady(_clock["now"], p.stdout.readline())
+        except OSError:  # it ended; the next call starts another
+            _clock["now"] = None
+
+
+def follow_song():
+    while True:
+        if spotify_window()[0]:
+            song_clock()
+        time.sleep(1)
 
 
 APPCOMMANDS = {"playpause": 14, "next": 11, "prev": 12}
@@ -473,7 +568,7 @@ def state():
     return {
         "notes": notes,
         "books": books,
-        "tiles": [{"id": t["id"], "name": t["name"]} for t in TILES if t["id"] != "spotify"],
+        "tiles": [{"id": i, "name": name} for i, (name, _) in GOOGLE.items()],
         "spotify": spotify,
         "volume": volume() if spotify else None,
         "profiles": chrome_profiles(),
@@ -494,29 +589,43 @@ def changed_state(since, wait=50):
     return s
 
 
-def act(path, query):
+def act(path):
     """Does what a tap on the board asks for. False for anything that is not on the board."""
     name = path.strip("/").split("/")[-1]
-    if path.startswith("/chrome/"):
+    url = None
+    if path.startswith("/open/") and "." in name:
+        page, name = name.split(".", 1)
+        url = GOOGLE.get(page, ("", None))[1]
+    if url or path.startswith("/chrome/"):
         profile = next((p for p in chrome_profiles() if p["dir"] == name), None)
         if profile is None:
             return False
         # A new window: with a URL, Chrome would add a tab to the profile's open window and leave
         # it behind other windows, where nothing here can find it to bring it forward.
-        extra = ["--new-window", "https://mail.google.com/"] if query == "gmail" else []
+        extra = ["--new-window", url] if url else []
         launch(lambda: subprocess.Popen([CHROME, "--profile-directory=" + name] + extra), profile["name"])
     elif path.startswith("/spotify/") and name in APPCOMMANDS:
         return spotify_command(name)
+    elif path.startswith("/spotify/seek.") and name[5:].isdigit():
+        if _clock["now"]:  # a jump past the end would skip to the next song
+            song_clock(max(0, min(int(name[5:]), _clock["now"]["len"] - 1000)))
+    elif path.startswith("/spotify/add.") and name.count(".") == 2:
+        _, list_id, key = name.split(".")
+        if key != song_key():
+            _note.update(text="Not added: the song changed", until=time.time() + 10)
+        else:  # in a thread: the next tap need not wait for Spotify's website
+            _note.update(text="Adding...", until=time.time() + 40)
+            threading.Thread(target=add_song, args=(list_id,), daemon=True).start()
     elif path.startswith("/volume/") and name.isdigit():
         volume(int(name))
     elif path.startswith("/open/"):
-        tile = next((t for t in TILES if t["id"] == name), None)
-        if tile is None:
+        program = PROGRAMS.get(name)
+        if program is None:
             return False
-        if tile.get("run"):
-            launch(lambda: subprocess.Popen(tile["run"]), tile.get("title"))
-        elif tile.get("open"):
-            launch(lambda: os.startfile(tile["open"]), tile.get("title"))
+        if program.get("run"):
+            launch(lambda: subprocess.Popen(program["run"]), program["title"])
+        else:
+            launch(lambda: os.startfile(program["open"]), program["title"])
     else:
         return False
     return True
@@ -547,10 +656,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/state":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             return self.send_json(changed_state(query.get("since", [""])[0]))
-        if path == "/time":
-            # For the tablet's boot script, in the form of toolbox `date -s`. Local time: the
-            # tablet's toolbox ignores -u, and both machines are set to the same time zone.
-            return self.send_bytes(time.strftime("%Y%m%d.%H%M%S\n").encode(), "text/plain")
+        if path in ("/spotify/login", "/spotify/callback"):
+            return self.spotify_login(path)
         if path == "/cover":
             data = _cover["jpeg"]
             return self.send_bytes(data, "image/jpeg") if data else self.send_error(404)
@@ -565,10 +672,24 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(404)
         return self.send_error(404)
 
+    def spotify_login(self, path):
+        """The two steps of playlists.py that need a browser on the laptop."""
+        query = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+        if path == "/spotify/login":
+            url = playlists.login_url(query.get("client_id", ""))
+            if url is None:
+                return self.send_error(400, "Add ?client_id=<Client ID of your Spotify app>")
+            self.send_response(302)
+            self.send_header("Location", url)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        ok = playlists.finish_login(query.get("code", ""), query.get("state", ""))
+        text = "Spotify is connected to the board. You can close this page." if ok else "Not connected. Start the login again."
+        self.send_bytes(text.encode("utf-8"), "text/plain; charset=utf-8")
+
     def do_POST(self):
-        url = urllib.parse.urlparse(self.path)
-        path = urllib.parse.unquote(url.path)
-        if not act(path, url.query):
+        path = urllib.parse.unquote(urllib.parse.urlparse(self.path).path)
+        if not act(path):
             return self.send_error(404)
         self.send_json({"ok": path})
 
@@ -602,6 +723,12 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
+        old = {"run": True, "pos": 1000, "len": 9000, "at": 50000}
+        assert steady(old, "1 3000 9000 52100") is old  # plays on
+        assert steady(old, "1 7000 9000 52100")["pos"] == 7000  # jumped
+        assert steady(old, "0 3000 9000 52100") == {"run": False, "pos": 3000, "len": 9000, "at": 0}  # paused
+        assert steady(old, "") is None and steady(None, "0 0 0 0") is None
+        song_clock()
         # Self-check: the state, the long poll, every icon and the window list come out without error.
         state()
         time.sleep(6)  # the search for the cover ends, so it does not change the state below
@@ -609,7 +736,7 @@ if __name__ == "__main__":
         assert s["notes"] and s["sig"] and abs(s["now"] / 1000 - time.time()) < 5, s
         t = time.time()
         assert changed_state(s["sig"], wait=2)["sig"] == s["sig"] and time.time() - t >= 2, "long poll did not wait"
-        for t in TILES:
+        for t in s["tiles"]:
             assert icon(t["id"]), t
         for p in s["profiles"]:
             assert icon("profile:" + p["dir"]), p
@@ -621,17 +748,31 @@ if __name__ == "__main__":
             title, jpeg = read_cover()
             assert title and (jpeg is None or jpeg[:2] == b"\xff\xd8"), title
         assert len(list(board_files(s))) > len(GLYPHS)
-        assert not act("/open/nothing", "") and not act("/chrome/../x", "") and not act("/else", "")
+        for bad in ("/open/nothing", "/chrome/../x", "/else", "/open/meet.nobody", "/open/nothing.Default",
+                    "/spotify/seek.x", "/spotify/add.liked"):
+            assert not act(bad), bad
         v = volume()
         assert v is None or (0 <= v <= 100 and volume(v) == v), v  # setting the same level changes nothing
         print(json.dumps(s, indent=1))
         sys.exit()
-    if sys.stdout is None:  # started with pythonw.exe: no console, and print would fail
-        sys.stdout = open(os.devnull, "w")
+    tray = None
+    if sys.stdout is None:  # started with pythonw.exe: no console, so a tray icon to stop it
+        import tray
+        if tray.already_running():
+            sys.exit()
+        os.makedirs(os.path.dirname(playlists.FILE), exist_ok=True)  # the log of this run, beside the Spotify login
+        sys.stdout = sys.stderr = open(os.path.join(os.path.dirname(playlists.FILE), "board.log"), "w",
+                                       encoding="utf-8", buffering=1)
+    threading.Thread(target=follow_song, daemon=True).start()
     uri = relay.mongo_uri(WEBSITE_ENV)
     if uri:
         relay.start(uri, state, board_files, act)
     # With the website in use, nothing on the local network can reach this server.
     host = "0.0.0.0" if not uri or os.environ.get("BOARD_LAN") == "1" else "127.0.0.1"
     print("Board on http://%s:%d/  website %s  books from %s" % (host, PORT, "on" if uri else "off", BOOKS), flush=True)
-    ThreadingHTTPServer((host, PORT), Handler).serve_forever()
+    server = ThreadingHTTPServer((host, PORT), Handler)
+    if tray:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        tray.run()  # until Exit; the other threads are daemons and end with this one
+    else:
+        server.serve_forever()

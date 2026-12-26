@@ -86,12 +86,17 @@ Not in Folio Lite: text mode, web search, highlights, delete pages, share.
 
 The second icon of Folio Lite turns an old tablet into a desk board for a Windows laptop: clock, notes,
 Spotify, volume, Chrome profiles, and the book that was read last. `tools/board/board.bat` starts the
-laptop side. There are two ways from the tablet to the laptop:
+laptop side; right-click its icon in the notification area and choose Exit to stop it.
+There are two ways from the tablet to the laptop:
 
 | In Folio Lite | Way | Needs |
 |---|---|---|
 | Signed in under **Sync** | Through the website, from any Wi-Fi | `pymongo` and the website's `.env` on the laptop |
 | Not signed in, laptop address such as `192.168.137.1` | Straight to the laptop | Both on one network. Set `BOARD_LAN=1` when the website is also in use |
+
+Tap a page such as Gmail, then a profile, to open it in that profile. Tap the notes to edit them. The Spotify panel
+has the position in the song, the volume, and **+**, which adds the song to Liked Songs or a playlist of yours. **+**
+needs an app of your own on developer.spotify.com, once: see the top of `tools/board/playlists.py`.
 
 Through the website, a tap goes to the website, into MongoDB, and at once to the laptop over a connection
 that stays open (`tools/board/relay.py`). The laptop needs no open port. It drops commands older than
