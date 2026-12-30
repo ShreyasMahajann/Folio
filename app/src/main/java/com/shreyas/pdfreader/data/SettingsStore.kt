@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.shreyas.pdfreader.audio.Voice
 import com.shreyas.pdfreader.pdf.HighlightColor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -42,6 +43,9 @@ data class ReaderSettings(
     val justify: Boolean = false,
     /** Color of the highlighter mode. The last color the user picked. */
     val highlighter: HighlightColor = HighlightColor.YELLOW,
+    /** Who reads aloud, and how fast. */
+    val voice: Voice = Voice.AOEDE,
+    val speed: Float = 1f,
 ) {
     companion object {
         const val DEFAULT_TEXT_SIZE = 18f
@@ -80,6 +84,8 @@ class SettingsStore(private val context: Context) {
             margins = prefs.enum(MARGINS, PageMargins.STANDARD),
             justify = prefs[JUSTIFY] ?: false,
             highlighter = prefs.enum(HIGHLIGHTER, HighlightColor.YELLOW),
+            voice = prefs.enum(VOICE, Voice.AOEDE),
+            speed = prefs[SPEED] ?: 1f,
         )
     }
 
@@ -97,6 +103,8 @@ class SettingsStore(private val context: Context) {
             prefs[MARGINS] = settings.margins.name
             prefs[JUSTIFY] = settings.justify
             prefs[HIGHLIGHTER] = settings.highlighter.name
+            prefs[VOICE] = settings.voice.name
+            prefs[SPEED] = settings.speed
         }
     }
 
@@ -160,6 +168,8 @@ class SettingsStore(private val context: Context) {
         val MARGINS = stringPreferencesKey("margins")
         val JUSTIFY = booleanPreferencesKey("justify")
         val HIGHLIGHTER = stringPreferencesKey("highlighter_color")
+        val VOICE = stringPreferencesKey("voice")
+        val SPEED = floatPreferencesKey("speed")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
         val LATEST_VERSION = stringPreferencesKey("latest_version")

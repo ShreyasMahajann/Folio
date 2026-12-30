@@ -22,8 +22,8 @@ import com.shreyas.pdfreader.pdf.HighlightColor
 import com.shreyas.pdfreader.pdf.OcrScript
 import com.shreyas.pdfreader.pdf.PageCrop
 import com.shreyas.pdfreader.pdf.PageEdits
-import com.shreyas.pdfreader.pdf.PageOcr
 import com.shreyas.pdfreader.pdf.PageSource
+import com.shreyas.pdfreader.pdf.PageTexts
 import com.shreyas.pdfreader.pdf.positionOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -74,9 +74,11 @@ class ReaderViewModel(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val documentId: Long = checkNotNull(savedStateHandle[DOCUMENT_ID_ARG])
+    val documentId: Long = checkNotNull(savedStateHandle[DOCUMENT_ID_ARG])
     private val appContext = context.applicationContext
     private val repository = container.repository
+
+    val listening = container.listening
 
     private val _state = MutableStateFlow(ReaderUiState())
     val state: StateFlow<ReaderUiState> = _state.asStateFlow()
@@ -99,7 +101,7 @@ class ReaderViewModel(
 
     private var document: DocumentEntity? = null
     private var source: PageSource? = null
-    private var ocr: PageOcr? = null
+    private val texts = PageTexts(repository)
 
     /** A page that Undo brings back. The reader opens it when the page list has it again. */
     private var restoredPage: Int? = null
@@ -163,27 +165,8 @@ class ReaderViewModel(
      * The recognized text of [page] as the reader shows it, with its crop. Empty when the page has no text.
      * Returns null when the page cannot be read. Each page is recognized once, then the text comes from storage.
      */
-    suspend fun pageText(page: Int): String? {
-        val script = _state.value.ocrScript
-        repository.pageText(documentId, page, script.name)?.let { return it }
-        val crop = _state.value.edits.cropFor(page)
-        val bitmap = source?.bitmap(page, OCR_WIDTH_PX, OCR_MAX_PIXELS, crop, cached = false) ?: return null
-        val text = try {
-            recognizer(script).recognize(bitmap)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return null
-        }
-        // The crop changed during the recognition: the text is of the old crop. The page asks again.
-        if (crop == _state.value.edits.cropFor(page)) repository.savePageText(documentId, page, script.name, text)
-        return text
-    }
-
-    private fun recognizer(script: OcrScript): PageOcr {
-        ocr?.let { if (it.script == script) return it else it.close() }
-        return PageOcr(script).also { ocr = it }
-    }
+    suspend fun pageText(page: Int): String? =
+        texts.read(source, documentId, page, _state.value.ocrScript) { _state.value.edits.cropFor(page) }
 
     fun setTextMode(on: Boolean) {
         _state.update { it.copy(textMode = on) }
@@ -299,16 +282,12 @@ class ReaderViewModel(
 
     override fun onCleared() {
         source?.close()
-        ocr?.close()
+        texts.close()
         container.sync.request()
     }
 
     companion object {
         const val DOCUMENT_ID_ARG = "documentId"
-
-        // Wide enough for small print. A page of a book at this width has letters of about 25 pixels.
-        private const val OCR_WIDTH_PX = 1600
-        private const val OCR_MAX_PIXELS = 4_000_000
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

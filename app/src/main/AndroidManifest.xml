@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Used by the web search screen only. Reading works offline. -->
+    <!-- Web search, sync, word meanings and new audio. Reading works offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Listening goes on with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- The library stores device-local URIs, so a restored backup would point at nothing. -->
     <application
@@ -39,6 +43,16 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+
+        <!-- Exported: the system and Bluetooth devices control the voice through it. -->
+        <service
+            android:name=".audio.PlayerService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <!-- Gives other apps the file of a shared book. -->
         <provider

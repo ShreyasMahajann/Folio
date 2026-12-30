@@ -3,8 +3,8 @@
 A local PDF reader for Android with a reading experience modelled on e-book readers: the page fills the
 screen, controls stay hidden until you tap, and the app reopens every document where you stopped.
 
-No store, no account, no ads, no analytics. Reading works offline. The network is used only by the
-optional web search.
+No store, no account, no ads, no analytics. Reading works offline. The network is used only by
+optional features: web search, sync, word meanings, new audio and the update check.
 
 ## Screenshots
 
@@ -52,6 +52,7 @@ Update notice in the library:
 | Themes | Light, sepia, dark. One-tap switch in the top bar. Starts dark when the phone is in dark mode |
 | Comfort | Brightness (reader only), keep screen awake, orientation lock |
 | Text mode | **Text** in the top bar reads the page with text recognition and shows it as text that fits the screen. Text size from 12 to 40. **PDF** in the top bar goes back to the original page. Each book remembers its mode. Works offline. Languages: Latin script, Hindi and Marathi, Chinese, Japanese, Korean |
+| Listen | The headphones in the reader read the book aloud from the open page, with a natural voice (Aoede, Kore or Charon). Back and forward 15 seconds, speed, sleep timer. Swipe the player down and it becomes a small one. Plays with the screen off, and the page goes with the voice. See [Listen](#listen) |
 | Word meaning | In text mode, long press a word, then **Meaning**. The meaning comes from Wiktionary and needs an internet connection |
 | Highlights | In text mode, long press a word and drag to select more. Four colours, a note per highlight, **Copy**. Tap a highlight to change or delete it. The bookmark list also shows the highlights |
 
@@ -175,10 +176,23 @@ Keep the keystore safe. Android installs an update only when it is signed with t
 To build a signed release on your own PC, set `FOLIO_KEYSTORE_FILE`, `FOLIO_KEYSTORE_PASSWORD`,
 `FOLIO_KEY_ALIAS` and `FOLIO_KEY_PASSWORD`, then run `gradlew assembleRelease`.
 
+## Listen
+
+Folio only, not Folio Lite. Needs the sign-in under **Sync**.
+
+- The phone recognizes the text of a page and sends it to `/api/speech` of your website (in the Website
+  repository). The website asks Google Chirp 3 HD and holds the key. The key is never on the phone.
+- **Audio is made once.** Each piece of up to 600 characters stays in the app storage under its voice and text.
+  The same page plays again without a request, also offline. Another voice needs new audio.
+  An hour takes about 14 MB. Removing the book from the library deletes its audio.
+- Audio is prepared at most two pages ahead, so pages that nobody hears cost nothing.
+- **Limit:** the website stops at 950,000 characters a month, below the free 1,000,000 of Google. The player then
+  says when new audio resumes. `/stats` shows the usage.
+
 ## Architecture
 
 Single activity, Jetpack Compose, MVVM. ViewModels expose `StateFlow`. No dependency injection framework:
-`AppContainer` builds the three shared objects once.
+`AppContainer` builds the shared objects once.
 
 ```
 app/src/main/java/com/shreyas/pdfreader/
@@ -193,15 +207,22 @@ app/src/main/java/com/shreyas/pdfreader/
     Dictionary.kt         Word meanings from Wiktionary
     SettingsStore.kt      DataStore: reader settings
     PdfDownloader.kt      Downloads a PDF from the web into the cache
+  audio/
+    Narration.kt          Page text to spoken pieces: no page numbers or headers, joined sentences
+    Speech.kt             Audio from the website, stored on the phone, reasons for a failure
+    Listening.kt          The player: prepares pages, 15-second jumps, page follows the voice
+    PlayerService.kt      Media3 service for the lock screen and the notification
   pdf/
     PdfDocumentRenderer.kt  Wraps android.graphics.pdf.PdfRenderer
     PageBitmapCache.kt      LRU cache bounded by bytes
     PageSource.kt           One open PDF with its cache, shared by all screens
     PageEdits.kt            Deleted pages and crops, crop box maths
+    PageTexts.kt            Text of a page, recognized once
     PageOcr.kt              Text recognition with ML Kit, text assembly, highlight places
   ui/
     library/              Library screen, card, ViewModel
     reader/               Reader screen, pages, zoom, bars, sheets, ViewModel
+    player/               Full and small player
     search/               Web search, PDF preview, ViewModel
     cover/                Cover selection
     pages/                Page manager
@@ -226,7 +247,7 @@ app/src/main/java/com/shreyas/pdfreader/
   applies them when it draws a page. Every edit can be undone. A cropped area is rendered at full
   sharpness, not enlarged from a picture of the whole page.
 - **Text mode uses ML Kit text recognition with the models inside the APK.** No Google Play services
-  and no network are needed, and no page leaves the phone. The cost is a larger APK. The text of a
+  and no network are needed, and no page leaves the phone for it. The cost is a larger APK. The text of a
   page is recognized once and stored in the database. The PDF file is not changed.
 - **A highlight stores its text, not only its place.** When a page is recognized again after a crop,
   the highlight is found again by its text.
@@ -270,6 +291,8 @@ app/src/main/java/com/shreyas/pdfreader/
   A page without text shows as the original page. Use **PDF** in the top bar when the text is wrong.
 - **Text mode always turns pages**, also when the reading mode is Scroll.
 - **Selection and highlights work only in text mode.** The original pages have no selection, search or links.
+- **Listen reads English books only**, and sends the text of the pages to Google through your website.
+  It reads what the text recognition finds, so unclear print gives wrong words.
 - **Meanings are in English** and need an internet connection.
 - **Google can ask for a CAPTCHA** in the web search. The results then come from DuckDuckGo only.
 - **Web search uses mobile data** for the first page of each result, about 0.5 MB each. The search engines can change
@@ -289,7 +312,8 @@ app/src/main/java/com/shreyas/pdfreader/
 ## Test status
 
 - Unit tests: progress, zoom maths, download file names, version comparison, search history,
-  page mapping, crop box maths, text assembly, highlight places, dictionary answers.
+  page mapping, crop box maths, text assembly, highlight places, dictionary answers,
+  spoken text, 15-second jumps, reasons for missing audio.
 - Instrumented tests: database queries. They need a phone or emulator.
 - Manual test on a Samsung Galaxy A35, Android 16, release build: import, 600-page and 914-page PDFs,
   page turn, scroll mode, zoom, scrubber, bookmarks, themes, position after force stop, web search,

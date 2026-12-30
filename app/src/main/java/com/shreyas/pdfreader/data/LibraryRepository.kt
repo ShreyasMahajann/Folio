@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.shreyas.pdfreader.audio.Speech
 import com.shreyas.pdfreader.data.db.AppDatabase
 import com.shreyas.pdfreader.data.db.BookmarkEntity
 import com.shreyas.pdfreader.data.db.DocumentEntity
@@ -126,6 +127,7 @@ class LibraryRepository(
         documents.delete(document.id)
         releaseStorage(Uri.parse(document.uri))
         coverFile(document.uri).delete()
+        File(context.filesDir, "${Speech.FOLDER}/${document.id}").deleteRecursively()
     }
 
     suspend fun rename(id: Long, title: String) = documents.rename(id, title)

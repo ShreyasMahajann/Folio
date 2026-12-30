@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -41,6 +42,7 @@ import com.shreyas.pdfreader.data.db.HighlightEntity
 import com.shreyas.pdfreader.data.db.NoteEntity
 import com.shreyas.pdfreader.pdf.PageCrop
 import com.shreyas.pdfreader.pdf.positionOf
+import com.shreyas.pdfreader.ui.player.MiniPlayer
 import com.shreyas.pdfreader.ui.theme.ReaderTheme
 import com.shreyas.pdfreader.ui.theme.palette
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,6 +52,7 @@ import kotlinx.coroutines.launch
 fun ReaderScreen(
     onBack: () -> Unit,
     onManagePages: () -> Unit,
+    onOpenPlayer: () -> Unit,
     viewModel: ReaderViewModel = viewModel(factory = ReaderViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -73,7 +76,7 @@ fun ReaderScreen(
             CircularProgressIndicator()
         }
         else -> ReaderTheme(loadedSettings.theme) {
-            ReaderContent(state, loadedSettings, bookmarks, highlights, notes, viewModel, onBack, onManagePages)
+            ReaderContent(state, loadedSettings, bookmarks, highlights, notes, viewModel, onBack, onManagePages, onOpenPlayer)
         }
     }
 }
@@ -88,7 +91,13 @@ private fun ReaderContent(
     viewModel: ReaderViewModel,
     onBack: () -> Unit,
     onManagePages: () -> Unit,
+    onOpenPlayer: () -> Unit,
 ) {
+    val voice by viewModel.listening.state.collectAsStateWithLifecycle()
+    /** The page of the voice when it reads this book. */
+    val voicePage = voice?.takeIf { it.documentId == viewModel.documentId }?.page
+    // The page goes with the voice until the reader turns a page.
+    var following by rememberSaveable { mutableStateOf(true) }
     var chromeVisible by rememberSaveable { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
@@ -123,6 +132,14 @@ private fun ReaderContent(
     }
     LaunchedEffect(viewModel) { viewModel.remotePages.collect { jumpToRemote(it) } }
 
+    LaunchedEffect(voicePage, following) {
+        if (following && voicePage != null && voicePage != state.currentPage) jumpTo(voicePage)
+    }
+    val onPageChanged by rememberUpdatedState<(Int) -> Unit> { page ->
+        if (page != state.currentPage) following = voicePage == null || page == voicePage
+        viewModel.onPageChanged(page)
+    }
+
     ReaderWindowEffects(settings, chromeVisible)
 
     Box(Modifier.fillMaxSize().background(settings.theme.palette.background)) {
@@ -141,7 +158,7 @@ private fun ReaderContent(
                 jumps = jumps,
                 loadText = remember(viewModel) { viewModel::pageText },
                 loadPage = loadPage,
-                onPageChanged = viewModel::onPageChanged,
+                onPageChanged = { onPageChanged(it) },
                 onToggleChrome = { chromeVisible = !chromeVisible },
                 onAddHighlight = viewModel::addHighlight,
                 onUpdateHighlight = viewModel::updateHighlight,
@@ -160,7 +177,7 @@ private fun ReaderContent(
                 chromeVisible = chromeVisible,
                 jumps = jumps,
                 loadPage = loadPage,
-                onPageChanged = viewModel::onPageChanged,
+                onPageChanged = { onPageChanged(it) },
                 onToggleChrome = { chromeVisible = !chromeVisible },
             )
         }
@@ -189,21 +206,34 @@ private fun ReaderContent(
             exit = fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            ReaderBottomBar(
-                currentPage = state.position,
-                pageCount = state.pages.size,
-                highlighter = highlighter.takeIf { state.textMode },
-                onJumpToPage = { position -> state.pages.getOrNull(position)?.let(::jumpTo) },
-                onToggleHighlighter = {
-                    highlighter = !highlighter
-                    // The bars would cover the text that the highlighter is for.
-                    if (highlighter) chromeVisible = false
-                },
-                onNote = {
-                    chromeVisible = false
-                    noteDraft = NoteDraft(state.currentPage)
-                },
-            )
+            Column {
+                if (voicePage != null && !following) {
+                    FilledTonalButton(onClick = { following = true }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(8.dp)) {
+                        Text("Back to the voice")
+                    }
+                }
+                voice?.let { MiniPlayer(it, viewModel.listening, onOpenPlayer) }
+                ReaderBottomBar(
+                    currentPage = state.position,
+                    pageCount = state.pages.size,
+                    highlighter = highlighter.takeIf { state.textMode },
+                    onJumpToPage = { position -> state.pages.getOrNull(position)?.let(::jumpTo) },
+                    onToggleHighlighter = {
+                        highlighter = !highlighter
+                        // The bars would cover the text that the highlighter is for.
+                        if (highlighter) chromeVisible = false
+                    },
+                    onNote = {
+                        chromeVisible = false
+                        noteDraft = NoteDraft(state.currentPage)
+                    },
+                    onListen = {
+                        if (voicePage != state.currentPage) viewModel.listening.start(viewModel.documentId, state.currentPage)
+                        following = true
+                        onOpenPlayer()
+                    },
+                )
+            }
         }
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())

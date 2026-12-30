@@ -95,6 +95,10 @@ dependencies {
     // Writes the edited copy of a book for sharing.
     implementation(libs.pdfbox.android)
 
+    // Plays the voice, also with the screen off, and shows it on the lock screen.
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
+
     testImplementation(libs.junit)
     // Unit tests run without Android, where org.json is only a stub.
     testImplementation(libs.json)
