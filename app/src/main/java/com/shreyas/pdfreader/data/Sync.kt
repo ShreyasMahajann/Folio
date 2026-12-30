@@ -62,6 +62,10 @@ class Sync(context: Context, private val scope: CoroutineScope, private val repo
         return true
     }
 
+    /** The address of the website and its password. Null when nobody is signed in. */
+    fun account(): Pair<String, String>? =
+        store.getString(SITE, null)?.let { it to store.getString(PASSWORD, null).orEmpty() }
+
     fun signOut() {
         store.edit().remove(SITE).remove(PASSWORD).apply()
         _state.value = SyncState()

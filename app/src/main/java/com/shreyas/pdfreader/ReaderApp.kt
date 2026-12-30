@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import androidx.room.Room
+import com.shreyas.pdfreader.audio.Listening
+import com.shreyas.pdfreader.audio.Speech
 import com.shreyas.pdfreader.data.CoverWriter
 import com.shreyas.pdfreader.data.LibraryRepository
 import com.shreyas.pdfreader.data.UpdateChecker
@@ -12,6 +14,7 @@ import com.shreyas.pdfreader.data.Sync
 import com.shreyas.pdfreader.data.db.AppDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 
@@ -33,6 +36,7 @@ class AppContainer(context: Context) {
     val settings = SettingsStore(context)
     val updates = UpdateChecker(context)
     val sync = Sync(context, appScope, repository)
+    val listening = Listening(context, repository, settings, sync, Speech(context, sync), MainScope())
 
     /** PDFs that arrive through "Open with" or the Share Sheet. */
     val incomingDocuments = Channel<Uri>(Channel.BUFFERED)

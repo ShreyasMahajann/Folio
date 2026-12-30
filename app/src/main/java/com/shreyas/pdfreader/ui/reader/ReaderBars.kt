@@ -90,6 +90,7 @@ fun ReaderBottomBar(
     onJumpToPage: (Int) -> Unit,
     onToggleHighlighter: () -> Unit,
     onNote: () -> Unit,
+    onListen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Non-null while the thumb is dragged. The document jumps on release, not during the drag.
@@ -128,6 +129,9 @@ fun ReaderBottomBar(
                             tint = if (highlighter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
+                IconButton(onClick = onListen) {
+                    Icon(ReaderIcons.Headphones, contentDescription = "Listen from this page")
                 }
                 IconButton(onClick = onNote) {
                     Icon(ReaderIcons.Note, contentDescription = "Write a note about this page")
