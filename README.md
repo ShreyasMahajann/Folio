@@ -173,8 +173,9 @@ The workflow needs four repository secrets
 
 Keep the keystore safe. Android installs an update only when it is signed with the same key.
 
-To build a signed release on your own PC, set `FOLIO_KEYSTORE_FILE`, `FOLIO_KEYSTORE_PASSWORD`,
-`FOLIO_KEY_ALIAS` and `FOLIO_KEY_PASSWORD`, then run `gradlew assembleRelease`.
+To build a signed release on your own PC, put `FOLIO_KEYSTORE_FILE`, `FOLIO_KEYSTORE_PASSWORD`,
+`FOLIO_KEY_ALIAS` and `FOLIO_KEY_PASSWORD` in `.env` (ignored by git). Load it in a shell with
+`set -a; . ./.env; set +a`, then run `gradlew assembleRelease`.
 
 ## Listen
 
